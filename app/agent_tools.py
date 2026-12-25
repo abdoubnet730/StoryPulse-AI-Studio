@@ -54,7 +54,7 @@ def _safe_project_path(relative_path: str) -> Path:
         raise ValueError("Path must be project-relative.")
     if any(part.lower() in EXCLUDED_PROJECT_PARTS for part in candidate.parts):
         raise ValueError("This project path is not available to the agent.")
-    if candidate.name.lower() in {".env", ".env.local", "secrets.json", "credentials.json"}:
+    if candidate.name.lower().startswith(".env") or candidate.name.lower() in {"secrets.json", "credentials.json"}:
         raise ValueError("Secret files are not available to the agent.")
     target = (REPO_ROOT / candidate).resolve()
     if target != REPO_ROOT and REPO_ROOT not in target.parents:
@@ -144,6 +144,8 @@ def _assert_public_https_url(url: str) -> None:
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("Only public HTTPS URLs without embedded credentials are allowed.")
+    if parsed.port not in (None, 443):
+        raise ValueError("Only the standard HTTPS port is allowed.")
     host = parsed.hostname.lower()
     if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
         raise ValueError("Local network addresses are not allowed.")
@@ -189,6 +191,8 @@ def fetch_url(url: str, max_chars: int = 6000) -> str:
         allow_redirects=False,
         stream=True,
     )
+    if 300 <= response.status_code < 400:
+        raise ValueError("Redirects are blocked for safety.")
     response.raise_for_status()
     content_type = response.headers.get("content-type", "").lower()
     if not any(kind in content_type for kind in ("text/", "application/json", "application/xml")):
