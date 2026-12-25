@@ -319,7 +319,8 @@ def settings_status():
             "ai_base_url":os.getenv("AI_BASE_URL","http://localhost:3001/v1"),
             "model_set":bool(os.getenv("AI_MODEL")),
             "auto_spend":os.getenv("AUTO_SPEND","false").lower()=="true",
-            "publishing":"not_connected","rendering":renderer_status()}
+            "publishing":"not_connected","rendering":renderer_status(),
+            "resolution":os.getenv("VIDEO_RESOLUTION","720p"),"tts_provider":os.getenv("TTS_PROVIDER","edge")}
 
 
 @app.post("/api/jobs/{job_id}/generate-script")
