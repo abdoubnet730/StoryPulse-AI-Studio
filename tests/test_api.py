@@ -22,3 +22,19 @@ def test_create_and_list_job():
     assert response.status_code == 200
     assert response.json()["status"] == "planned"
     assert any(x["id"] == response.json()["id"] for x in client.get("/api/jobs").json())
+
+def test_prepare_assets_endpoint_creates_storyboard_and_srt():
+    channels = client.get("/api/channels").json()
+    job = client.post("/api/jobs", json={
+        "channel_id": channels[0]["id"], "topic": "A test story for captions",
+        "episode": 1, "target_seconds": 60
+    }).json()
+    script = ("A mysterious discovery changes everything. " * 18) + "[VISUAL] A map on a desk"
+    saved = client.patch(f"/api/jobs/{job['id']}", json={"script": script, "status": "scripted"})
+    assert saved.status_code == 200
+    prepared = client.post(f"/api/jobs/{job['id']}/prepare")
+    assert prepared.status_code == 200
+    assert prepared.json()["storyboard"]
+    assert "-->" in prepared.json()["srt"]
+    assets = client.get(f"/api/jobs/{job['id']}/assets")
+    assert assets.json()["srt"] == prepared.json()["srt"]
