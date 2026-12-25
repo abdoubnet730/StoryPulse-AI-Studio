@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import tempfile
-import textwrap
 import wave
 from pathlib import Path
 from typing import Any
@@ -124,9 +123,6 @@ def _make_card(path: Path, headline: str, visual: str, channel_name: str,
                            radius=4, fill=(*accent, 190))
     image.save(path, quality=92)
 
-def forty() -> int:
-    return 40
-
 def _narration_text(script: str) -> str:
     text = re.sub(r"\[VISUAL\]\s*[^\n]*", " ", script, flags=re.IGNORECASE)
     text = re.sub(r"\[[^\]]+\]", " ", text)
@@ -190,6 +186,37 @@ def _sync_srt(captions: list[dict[str, Any]], duration: float) -> str:
         cursor = end
     return "\n\n".join(lines) + "\n"
 
+
+def _caption_intervals(captions: list[dict[str, Any]], duration: float) -> list[tuple[float,float,str]]:
+    weights = [max(1, len(str(row["text"]).split())) for row in captions]
+    total = sum(weights) or 1
+    cursor = 0.0
+    intervals = []
+    for index, (row, weight) in enumerate(zip(captions, weights)):
+        end = duration if index == len(captions)-1 else cursor + duration*weight/total
+        intervals.append((cursor, end, str(row["text"])))
+        cursor = end
+    return intervals
+
+def _make_caption_overlay(path: Path, text: str, width: int, height: int) -> None:
+    overlay = Image.new("RGBA", (width, height), (0,0,0,0))
+    draw = ImageDraw.Draw(overlay, "RGBA")
+    margin = int(width*.07)
+    box_top = int(height*.79)
+    draw.rounded_rectangle((margin,box_top,width-margin,int(height*.91)),
+                           radius=24,fill=(5,9,16,218),outline=(130,220,208,180),width=2)
+    font = _font(max(22,width//25), True)
+    lines = _wrap(draw,_shape(text),font,width-2*margin-int(width*.08))[:2]
+    line_h = max(28,int(width*.04))
+    total = len(lines)*line_h
+    y = box_top + (int(height*.12)-total)//2
+    for line in lines:
+        box = draw.textbbox((0,0),line,font=font)
+        draw.text(((width-(box[2]-box[0]))//2,y),line,font=font,
+                  fill=(255,255,255,255),stroke_width=1,stroke_fill=(0,0,0,200))
+        y += line_h
+    overlay.save(path)
+
 def render_video(script: str, storyboard: list[dict[str, Any]], captions: list[dict[str, Any]],
                  channel_name: str, language: str, output: Path,
                  resolution: str = "720p") -> dict[str, Any]:
@@ -222,13 +249,28 @@ def render_video(script: str, storyboard: list[dict[str, Any]], captions: list[d
         for card, scene_duration in zip(cards, durations):
             inputs.extend(["-loop","1","-framerate","30","-t",f"{scene_duration:.3f}","-i",str(card)])
         inputs.extend(["-i",audio])
+        intervals = _caption_intervals(captions, duration)
+        caption_start_index = len(cards) + 1
+        caption_paths = []
+        for index, (start, end, caption_text) in enumerate(intervals):
+            caption_path = work / f"caption-{index:03d}.png"
+            _make_caption_overlay(caption_path, caption_text, width, height)
+            caption_paths.append((caption_path, start, end))
+            inputs.extend(["-loop","1","-framerate","30","-t",f"{max(.1,end-start):.3f}","-i",str(caption_path)])
         filters = []
         concat_labels = []
         for index in range(len(cards)):
             filters.append(f"[{index}:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=30,setsar=1,format=yuv420p[v{index}]")
             concat_labels.append(f"[v{index}]")
         filters.append("".join(concat_labels)+f"concat=n={len(cards)}:v=1:a=0[vout]")
-        command = inputs + ["-filter_complex",";".join(filters),"-map","[vout]",
+        last_label = "vout"
+        for index, (caption_path, start, end) in enumerate(caption_paths):
+            next_label = f"cap{index}"
+            input_index = caption_start_index + index
+            enable = f"between(t\\,{start:.3f}\\,{end:.3f})"
+            filters.append(f"[{last_label}][{input_index}:v]overlay=0:0:format=auto:enable='{enable}'[{next_label}]")
+            last_label = next_label
+        command = inputs + ["-filter_complex",";".join(filters),"-map",f"[{last_label}]",
                             "-map",f"{len(cards)}:a:0","-c:v","libx264","-preset","veryfast",
                             "-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k",
                             "-movflags","+faststart","-shortest",str(output)]
