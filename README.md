@@ -9,7 +9,7 @@ A local-first, queue-based studio for planning original storytelling videos acro
 - Best-effort Google Trends RSS signals and an AI-assisted 50-episode daily topic planner (five-part series for each of ten channels).
 - Readable caption segmentation and downloadable SubRip (.srt) subtitle files.
 - Optional OpenAI-compatible text generation through a local FreeLLMAPI gateway.
-- Safe defaults: no automatic posting, no paid services, no hidden spend, and no secrets committed.
+- Safe defaults: no automatic posting, AI calls locked off until a zero-cost provider route is confirmed, no secrets committed.
 
 **Included:** local MP4 rendering from original motion-card storyboards, speech narration (free Edge TTS by default or a local system voice), and downloadable SRT captions. Rendering is 1080p vertical by default, using free local FFmpeg rendering; change `VIDEO_RESOLUTION=720p` in `.env` if exports are too slow on the computer. The generated scenes are designed motion cards, not stock footage or generative video. Social publishing and analytics are not connected.
 
@@ -26,9 +26,9 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000.
 
 ## Optional FreeLLMAPI
-Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. Text generation success does not imply free media generation. The daily topic planner creates 50 planned topics only; it does not generate 50 scripts or promise 50 completed exports. The local machine processes renders one at a time.
+Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. AI calls are disabled by default. Set `AI_ALLOW_REQUESTS=true` only after confirming that the configured gateway/model is genuinely free; a local gateway does not guarantee a free upstream provider. AI calls occur only when you manually trigger planning or script generation. The daily topic planner creates 50 planned topics only; it does not generate 50 scripts or promise 50 completed exports. The local machine processes renders one at a time.
 
 ## API
 `/api/health`, `/api/preflight`, `/api/trends`, `/api/batch/plan`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`, `POST /api/jobs/{job_id}/generate-script`, `POST /api/jobs/{job_id}/render`, `GET /api/jobs/{job_id}/render`, and `GET /api/jobs/{job_id}/video`. API docs: `/docs`. Asset preparation: `POST /api/jobs/{job_id}/prepare`; asset preview: `GET /api/jobs/{job_id}/assets`; subtitle download: `GET /api/jobs/{job_id}/captions.srt`.
 
-The ten initial channels are two Arabic and eight English concepts. Jobs stay planned until production stages are implemented. Publishing must later use official APIs and authorized accounts. Edge TTS requires an internet connection; local TTS requires a supported system voice. Rendered files are saved under `exports/`. Review all scripts and media rights before posting.
+The ten initial channels are two Arabic and eight English concepts. Jobs move through planned, scripted, queued, rendering, review, and failed states. Publishing must later use official APIs and authorized accounts. Edge TTS requires an internet connection; local TTS requires a supported system voice. Rendered files are saved under `exports/`. Review all scripts and media rights before posting.
