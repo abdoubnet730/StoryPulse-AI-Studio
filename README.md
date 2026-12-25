@@ -13,7 +13,7 @@ A local-first, queue-based studio for planning original storytelling videos acro
 **Included:** local MP4 rendering from original motion-card storyboards, speech narration (free Edge TTS by default or a local system voice), and downloadable SRT captions. Rendering is 720p vertical by default; 1080p can be selected in `.env` if the computer can handle it. The generated scenes are designed motion cards, not stock footage or generative video. Social publishing and analytics are not connected.
 
 ## Windows setup
-Requires Python 3.10+.
+Requires Python 3.10+ and an internet connection for the first dependency install and default Edge TTS voice generation. Double-click `start_windows.bat` to create the virtual environment, install dependencies, create `.env`, and start the local dashboard. Keep its terminal window open while using the studio.
 
 ```powershell
 py -m venv .venv
