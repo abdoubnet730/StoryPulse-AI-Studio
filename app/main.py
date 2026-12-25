@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app.pipeline import prepare_assets
 from app.renderer import render_video, renderer_status, RENDER_LOCK
 from app.trends import get_trends
-from app.publishing import publish as publish_video, provider_status
+from app.publishing import publish as publish_video, provider_status, tiktok_creator_info
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -367,6 +367,14 @@ def download_video(job_id: str):
             raise HTTPException(404, "Rendered video file is unavailable")
         return FileResponse(video, media_type="video/mp4", filename=video.name)
 
+
+@app.get("/api/publishing/tiktok/creator-info")
+def publishing_tiktok_creator_info():
+    try:
+        info = tiktok_creator_info()
+        return {k: info.get(k) for k in ("creator_username", "creator_nickname", "privacy_level_options", "comment_disabled", "duet_disabled", "stitch_disabled", "max_video_post_duration_sec")}
+    except Exception as exc:
+        raise HTTPException(503, str(exc)[:1000])
 
 @app.get("/api/publishing/status")
 def publishing_status():
