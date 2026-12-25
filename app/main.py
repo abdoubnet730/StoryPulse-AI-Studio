@@ -1,5 +1,5 @@
 from __future__ import annotations
-import os, sqlite3, uuid
+import os, sqlite3, uuid, json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from app.pipeline import prepare_assets
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -42,7 +43,13 @@ def init_db():
             id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, topic TEXT NOT NULL,
             episode INTEGER NOT NULL DEFAULT 1, target_seconds INTEGER NOT NULL DEFAULT 60,
             status TEXT NOT NULL DEFAULT 'planned', script TEXT NOT NULL DEFAULT '',
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            storyboard TEXT NOT NULL DEFAULT '[]', captions_srt TEXT NOT NULL DEFAULT '')""")
+        columns = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
+        if "storyboard" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN storyboard TEXT NOT NULL DEFAULT '[]'")
+        if "captions_srt" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN captions_srt TEXT NOT NULL DEFAULT ''")
         for row in CHANNELS:
             db.execute("INSERT OR IGNORE INTO channels(id,name,niche,language) VALUES(?,?,?,?)", row)
 
@@ -111,6 +118,32 @@ def update_job(job_id: str, payload: JobUpdate):
         db.execute("UPDATE jobs SET status=?,script=?,updated_at=? WHERE id=?",
                    (status,script,datetime.now(timezone.utc).isoformat(),job_id))
         return dict(db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone())
+
+
+@app.post("/api/jobs/{job_id}/prepare")
+def prepare_job_assets(job_id: str):
+    with connect() as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        if not row["script"].strip():
+            raise HTTPException(400, "Generate or save a script before preparing assets")
+        try:
+            assets = prepare_assets(row["script"], row["target_seconds"])
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        db.execute("UPDATE jobs SET storyboard=?,captions_srt=?,status='queued',updated_at=? WHERE id=?",
+                   (json.dumps(assets["storyboard"], ensure_ascii=False), assets["srt"],
+                    datetime.now(timezone.utc).isoformat(), job_id))
+        return {"job_id": job_id, **assets}
+
+@app.get("/api/jobs/{job_id}/assets")
+def get_job_assets(job_id: str):
+    with connect() as db:
+        row = db.execute("SELECT id,storyboard,captions_srt FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        return {"job_id": job_id, "storyboard": json.loads(row["storyboard"]), "srt": row["captions_srt"]}
 
 @app.get("/api/settings/status")
 def settings_status():
