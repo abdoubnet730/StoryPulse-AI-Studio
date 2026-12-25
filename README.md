@@ -6,6 +6,7 @@ A local-first, queue-based studio for planning original storytelling videos acro
 - FastAPI backend with SQLite persistence.
 - Dashboard for channels, production queue, and system checks.
 - Script-to-storyboard preparation using [VISUAL] cues.
+- Best-effort Google Trends RSS signals and an AI-assisted 50-episode daily topic planner (five-part series for each of ten channels).
 - Readable caption segmentation and downloadable SubRip (.srt) subtitle files.
 - Optional OpenAI-compatible text generation through a local FreeLLMAPI gateway.
 - Safe defaults: no automatic posting, no paid services, no hidden spend, and no secrets committed.
@@ -25,9 +26,9 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000.
 
 ## Optional FreeLLMAPI
-Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. Text generation success does not imply free media generation.
+Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. Text generation success does not imply free media generation. The daily topic planner creates 50 planned topics only; it does not generate 50 scripts or promise 50 completed exports. The local machine processes renders one at a time.
 
 ## API
-`/api/health`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`, `POST /api/jobs/{job_id}/render`, `GET /api/jobs/{job_id}/render`, and `GET /api/jobs/{job_id}/video`. API docs: `/docs`. Asset preparation: `POST /api/jobs/{job_id}/prepare`; asset preview: `GET /api/jobs/{job_id}/assets`; subtitle download: `GET /api/jobs/{job_id}/captions.srt`.
+`/api/health`, `/api/preflight`, `/api/trends`, `/api/batch/plan`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`, `POST /api/jobs/{job_id}/render`, `GET /api/jobs/{job_id}/render`, and `GET /api/jobs/{job_id}/video`. API docs: `/docs`. Asset preparation: `POST /api/jobs/{job_id}/prepare`; asset preview: `GET /api/jobs/{job_id}/assets`; subtitle download: `GET /api/jobs/{job_id}/captions.srt`.
 
 The ten initial channels are two Arabic and eight English concepts. Jobs stay planned until production stages are implemented. Publishing must later use official APIs and authorized accounts. Edge TTS requires an internet connection; local TTS requires a supported system voice. Rendered files are saved under `exports/`. Review all scripts and media rights before posting.
