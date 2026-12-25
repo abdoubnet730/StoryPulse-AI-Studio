@@ -91,3 +91,14 @@ def test_ai_gateway_calls_are_locked_off_by_default(monkeypatch):
     response = client.post("/api/batch/plan", json={"target_seconds": 60})
     assert response.status_code == 403
     assert "zero-cost safety lock" in response.json()["detail"]
+
+
+def test_reviewed_episode_can_be_marked_completed():
+    channels = client.get("/api/channels").json()
+    job = client.post("/api/jobs", json={
+        "channel_id": channels[0]["id"], "topic": "Review workflow test",
+        "episode": 1, "target_seconds": 60
+    }).json()
+    response = client.patch(f"/api/jobs/{job['id']}", json={"status": "completed"})
+    assert response.status_code == 200
+    assert response.json()["status"] == "completed"
