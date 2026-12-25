@@ -261,7 +261,7 @@ def _render_job(job_id: str) -> None:
             resolution = "720p"
         output = ROOT / "exports" / job_id / f"storypulse-{job_id}.mp4"
         result = render_video(row["script"], storyboard, captions, row["channel_name"],
-                              row["channel_language"], output, resolution)
+                              row["channel_language"], output, resolution, row["target_seconds"])
         with connect() as db:
             db.execute("UPDATE jobs SET status='review',render_path=?,render_error='',render_resolution=?,render_duration=?,updated_at=? WHERE id=?",
                        (result["video_path"], result["resolution"], result["duration_seconds"],
@@ -320,6 +320,37 @@ def settings_status():
             "auto_spend":os.getenv("AUTO_SPEND","false").lower()=="true",
             "publishing":"not_connected","rendering":renderer_status()}
 
+
+@app.post("/api/jobs/{job_id}/generate-script")
+def generate_job_script(job_id: str):
+    with connect() as db:
+        row = db.execute("SELECT j.*,c.name AS channel_name,c.niche,c.language FROM jobs j JOIN channels c ON c.id=j.channel_id WHERE j.id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+    api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
+    if not api_key or not model:
+        raise HTTPException(503, "Configure your local AI gateway in .env before generating scripts.")
+    try:
+        from openai import OpenAI
+        client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
+        minimum_words = max(130, int(row["target_seconds"]*2.35))
+        prompt = f"""Write an original narrated short-form story script.
+Channel: {row['channel_name']} | Niche: {row['niche']} | Language: {row['language']}
+Topic: {row['topic']} | Episode: {row['episode']} of a five-part series.
+Write at least {minimum_words} spoken words so narration lasts at least {row['target_seconds']} seconds.
+Use a compelling opening, factual caution, coherent storytelling, and a natural next-episode tease.
+Do not invent quotations or sources. Put concise [VISUAL] directions on separate lines. Return only the script."""
+        response = client.chat.completions.create(model=model,messages=[{"role":"user","content":prompt}],temperature=0.7)
+        script = response.choices[0].message.content or ""
+        if len(re.sub(r"\[VISUAL\][^\n]*","",script,flags=re.I).split()) < 130:
+            raise ValueError("The model returned a script that is too short. Retry generation.")
+        with connect() as db:
+            db.execute("UPDATE jobs SET script=?,status='scripted',updated_at=? WHERE id=?",
+                       (script,datetime.now(timezone.utc).isoformat(),job_id))
+        return {"job_id":job_id,"status":"scripted","script":script}
+    except Exception as exc:
+        raise HTTPException(502,f"Script generation failed: {type(exc).__name__}: {exc}")
+
 @app.post("/api/scripts/generate")
 def generate_script(payload: ScriptRequest):
     with connect() as db:
@@ -336,7 +367,7 @@ def generate_script(payload: ScriptRequest):
 Channel: {channel['name']} | Niche: {channel['niche']} | Language: {channel['language']}
 Topic: {payload.topic} | Episode: {payload.episode} of 5
 Series context: {payload.series_context or 'Create a coherent five-episode arc.'}
-At least 130 spoken words and target approximately {payload.target_seconds} seconds. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues on separate lines."""
+At least {max(130, int(payload.target_seconds*2.35))} spoken words and target approximately {payload.target_seconds} seconds. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues on separate lines."""
         result = client.chat.completions.create(model=model, messages=[{"role":"user","content":prompt}], temperature=0.75)
         return {"script":result.choices[0].message.content or "", "model":model, "channel_id":payload.channel_id}
     except Exception as exc:
