@@ -10,7 +10,7 @@ A local-first, queue-based studio for planning original storytelling videos acro
 - Optional OpenAI-compatible text generation through a local FreeLLMAPI gateway.
 - Safe defaults: no automatic posting, no paid services, no hidden spend, and no secrets committed.
 
-**Not yet included or verified:** actual video rendering, image/audio generation, narration, and social publishing. These require separate integrations and tests. The app does not spend money or publish content.
+**Included:** local MP4 rendering from original motion-card storyboards, speech narration (free Edge TTS by default or a local system voice), and downloadable SRT captions. Rendering is 720p vertical by default; 1080p can be selected in `.env` if the computer can handle it. The generated scenes are designed motion cards, not stock footage or generative video. Social publishing and analytics are not connected.
 
 ## Windows setup
 Requires Python 3.10+.
@@ -28,6 +28,6 @@ Open http://127.0.0.1:8000.
 Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. Text generation success does not imply free media generation.
 
 ## API
-`/api/health`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`. API docs: `/docs`. Asset preparation: `POST /api/jobs/{job_id}/prepare`; asset preview: `GET /api/jobs/{job_id}/assets`; subtitle download: `GET /api/jobs/{job_id}/captions.srt`.
+`/api/health`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`, `POST /api/jobs/{job_id}/render`, `GET /api/jobs/{job_id}/render`, and `GET /api/jobs/{job_id}/video`. API docs: `/docs`. Asset preparation: `POST /api/jobs/{job_id}/prepare`; asset preview: `GET /api/jobs/{job_id}/assets`; subtitle download: `GET /api/jobs/{job_id}/captions.srt`.
 
-The ten initial channels are two Arabic and eight English concepts. Jobs stay planned until production stages are implemented. Publishing must later use official APIs and authorized accounts. Review all scripts and media rights before posting.
+The ten initial channels are two Arabic and eight English concepts. Jobs stay planned until production stages are implemented. Publishing must later use official APIs and authorized accounts. Edge TTS requires an internet connection; local TTS requires a supported system voice. Rendered files are saved under `exports/`. Review all scripts and media rights before posting.
