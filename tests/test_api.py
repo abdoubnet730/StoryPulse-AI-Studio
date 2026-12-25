@@ -73,8 +73,12 @@ def test_preflight_reports_safe_defaults():
     assert response.json()["publishing_connected"] is False
     assert response.json()["video_resolution"] in {"720p", "1080p"}
 
-def test_trends_endpoint_is_resilient():
+def test_trends_endpoint_is_resilient(monkeypatch):
+    import app.main as main_module
+    monkeypatch.setattr(main_module, "get_trends", lambda: {
+        "items": [], "regions": ["DZ", "US"], "source": "Google Trends RSS",
+        "partial": True, "errors": ["network unavailable"]
+    })
     response = client.get("/api/trends")
     assert response.status_code == 200
-    assert "items" in response.json()
-    assert "partial" in response.json()
+    assert response.json()["partial"] is True
