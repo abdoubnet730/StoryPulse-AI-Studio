@@ -65,3 +65,10 @@ def test_render_endpoint_requires_saved_script():
     }).json()
     response = client.post(f"/api/jobs/{job['id']}/render")
     assert response.status_code == 400
+
+def test_preflight_reports_safe_defaults():
+    response = client.get("/api/preflight")
+    assert response.status_code == 200
+    assert response.json()["automatic_spending"] is False
+    assert response.json()["publishing_connected"] is False
+    assert response.json()["video_resolution"] in {"720p", "1080p"}
