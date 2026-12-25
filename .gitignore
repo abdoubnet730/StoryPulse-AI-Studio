@@ -6,4 +6,6 @@ __pycache__/
 data/
 exports/
 media/
+workspace/
+tasks.json.tmp
 .DS_Store
