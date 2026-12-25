@@ -1,0 +1,24 @@
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+def test_health():
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+def test_channels_have_ten_seeded_entries():
+    response = client.get("/api/channels")
+    assert response.status_code == 200
+    assert len(response.json()) == 10
+
+def test_create_and_list_job():
+    channels = client.get("/api/channels").json()
+    response = client.post("/api/jobs", json={
+        "channel_id": channels[0]["id"], "topic": "Test story topic",
+        "episode": 1, "target_seconds": 60
+    })
+    assert response.status_code == 200
+    assert response.json()["status"] == "planned"
+    assert any(x["id"] == response.json()["id"] for x in client.get("/api/jobs").json())
