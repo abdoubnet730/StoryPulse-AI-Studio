@@ -100,7 +100,7 @@ def _youtube(path: Path, caption: str, privacy: str):
     with httpx.Client(timeout=180) as client:
         token=_youtube_access_token(client)
         title=(caption.splitlines()[0] if caption.strip() else path.stem)[:100]
-        metadata={"snippet":{"title":title,"description":caption[:5000],"categoryId":"22"},"status":{"privacyStatus":privacy,"selfDeclaredMadeForKids":False}}
+        youtube_privacy = {"SELF_ONLY":"private","PUBLIC_TO_EVERYONE":"public","MUTUAL_FOLLOW_FRIENDS":"unlisted","FOLLOWER_OF_CREATOR":"unlisted"}.get(privacy, privacy)\n        if youtube_privacy not in {"private","unlisted","public"}: youtube_privacy = "private"\n        metadata={"snippet":{"title":title,"description":caption[:5000],"categoryId":"22"},"status":{"privacyStatus":youtube_privacy,"selfDeclaredMadeForKids":False}}
         size=path.stat().st_size
         start=client.post("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",headers={"Authorization":f"Bearer {token}","Content-Type":"application/json; charset=UTF-8","X-Upload-Content-Length":str(size),"X-Upload-Content-Type":"video/mp4"},json=metadata)
         start.raise_for_status(); location=start.headers.get("Location")
