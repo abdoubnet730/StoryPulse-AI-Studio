@@ -103,7 +103,7 @@ class PublishRequest(BaseModel):
     platforms: list[str] = Field(min_length=1, max_length=3)
     consent: bool
     caption: str = Field(default="", max_length=2200)
-    privacy: str = "private"
+    privacy: str = "SELF_ONLY"
     public_video_url: str = ""
 
 class SchedulePublishRequest(PublishRequest):
