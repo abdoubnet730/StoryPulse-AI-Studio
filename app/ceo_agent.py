@@ -11,12 +11,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+from dotenv import load_dotenv
 
 from app.agent_tools import TOOL_DECLARATIONS, TOOL_REGISTRY
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(REPO_ROOT / ".env")
 TASKS_FILE = REPO_ROOT / "tasks.json"
-MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+MODEL_NAME = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash"
 MAX_RETRIES = 1
 MAX_TASKS = 20
 MAX_TOOL_TURNS = 8
