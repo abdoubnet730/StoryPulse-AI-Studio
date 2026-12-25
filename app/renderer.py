@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio
 import os
+import threading
 import re
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPORTS = ROOT / "exports"
+RENDER_LOCK = threading.Lock()
 
 def ffmpeg_path() -> str:
     configured = os.getenv("FFMPEG_PATH", "").strip()
@@ -219,7 +221,7 @@ def _make_caption_overlay(path: Path, text: str, width: int, height: int) -> Non
 
 def render_video(script: str, storyboard: list[dict[str, Any]], captions: list[dict[str, Any]],
                  channel_name: str, language: str, output: Path,
-                 resolution: str = "720p") -> dict[str, Any]:
+                 resolution: str = "720p", target_seconds: int = 60) -> dict[str, Any]:
     ffmpeg = ffmpeg_path()
     width, height = (1080, 1920) if resolution == "1080p" else (720, 1280)
     spoken = _narration_text(script)
@@ -231,8 +233,8 @@ def render_video(script: str, storyboard: list[dict[str, Any]], captions: list[d
         audio_path = work / "narration.mp3"
         audio = _create_voice(spoken, language, audio_path)
         duration = _duration_seconds(ffmpeg, audio)
-        if duration < 60:
-            raise ValueError(f"Narration is only {duration:.1f} seconds. At least 60 seconds is required.")
+        if duration < target_seconds - 2:
+            raise ValueError(f"Narration is only {duration:.1f} seconds; the selected target is {target_seconds} seconds.")
         scenes = storyboard or [{"narration": spoken, "visual_direction": "Original story scene"}]
         scenes = scenes[:80]
         scene_weights = [max(1, len(str(s.get("narration","")).split())) for s in scenes]
