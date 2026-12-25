@@ -1,0 +1,52 @@
+name: StoryPulse Gemini CEO Agent
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storypulse-gemini-agent
+  cancel-in-progress: false
+
+jobs:
+  test-and-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile Python
+        run: python -m compileall -q app tests
+      - name: Check JavaScript syntax
+        run: node --check static/app.js
+      - name: Run test suite
+        run: python -m pytest -q
+      - name: Run Gemini CEO agent (manual trigger only)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "GEMINI_API_KEY secret is not configured; agent run skipped."
+          else
+            python -m app.ceo_agent
+          fi
+      - name: Save agent task results and workspace drafts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storypulse-agent-results
+          path: |
+            tasks.json
+            workspace/
+          if-no-files-found: warn
+          retention-days: 7
