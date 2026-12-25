@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.pipeline import prepare_assets
 from app.renderer import render_video, renderer_status, RENDER_LOCK
 from app.trends import get_trends
+from app.publishing import publish as publish_video, provider_status
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -54,6 +55,10 @@ def init_db():
             storyboard TEXT NOT NULL DEFAULT '[]', captions_srt TEXT NOT NULL DEFAULT '',
             render_path TEXT NOT NULL DEFAULT '', render_error TEXT NOT NULL DEFAULT '',
             render_resolution TEXT NOT NULL DEFAULT '', render_duration REAL NOT NULL DEFAULT 0)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS publications (
+            id TEXT PRIMARY KEY, job_id TEXT NOT NULL, platform TEXT NOT NULL,
+            status TEXT NOT NULL, platform_post_id TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
         columns = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
         if "storyboard" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN storyboard TEXT NOT NULL DEFAULT '[]'")
@@ -86,6 +91,14 @@ class JobUpdate(BaseModel):
 
 class ChannelUpdate(BaseModel):
     enabled: bool
+
+
+class PublishRequest(BaseModel):
+    platforms: list[str] = Field(min_length=1, max_length=3)
+    consent: bool
+    caption: str = Field(default="", max_length=2200)
+    privacy: str = "private"
+    public_video_url: str = ""
 
 class BatchPlanRequest(BaseModel):
     target_seconds: int = Field(default=60, ge=60, le=900)
@@ -166,7 +179,8 @@ def preflight():
         "video_resolution": os.getenv("VIDEO_RESOLUTION", "1080p"),
         "tts_provider": os.getenv("TTS_PROVIDER", "edge"),
         "ai_configured": bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
-        "publishing_connected": False,
+        "publishing_connected": any(provider_status().values()),
+        "publishing_providers": provider_status(),
         "automatic_spending": False,
         "ai_requests_enabled": ai_requests_enabled(),
     }
@@ -344,13 +358,52 @@ def download_video(job_id: str):
             raise HTTPException(404, "Rendered video file is unavailable")
         return FileResponse(video, media_type="video/mp4", filename=video.name)
 
+
+@app.get("/api/publishing/status")
+def publishing_status():
+    with connect() as db:
+        history = [dict(r) for r in db.execute("SELECT id,job_id,platform,status,platform_post_id,error,created_at FROM publications ORDER BY created_at DESC LIMIT 50")]
+    return {"providers": provider_status(), "history": history}
+
+@app.post("/api/jobs/{job_id}/publish")
+def publish_job(job_id: str, payload: PublishRequest):
+    if not payload.consent:
+        raise HTTPException(400, "Explicit consent is required before publishing.")
+    platforms = list(dict.fromkeys(payload.platforms))
+    if not platforms or any(p not in {"tiktok", "instagram", "youtube"} for p in platforms):
+        raise HTTPException(400, "Choose TikTok, Instagram, and/or YouTube.")
+    with connect() as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Episode not found")
+        if row["status"] not in {"review", "completed"} or not row["render_path"]:
+            raise HTTPException(400, "Only a rendered, reviewed episode can be published.")
+        video_path = row["render_path"]
+        caption = payload.caption.strip() or row["topic"]
+    results = []
+    for platform in platforms:
+        pub_id, now = str(uuid.uuid4()), datetime.now(timezone.utc).isoformat()
+        try:
+            result = publish_video(platform, video_path, caption, payload.privacy, payload.public_video_url)
+            with connect() as db:
+                db.execute("INSERT INTO publications(id,job_id,platform,status,platform_post_id,error,created_at) VALUES(?,?,?,?,?,?,?)",
+                           (pub_id, job_id, platform, result.get("status", "submitted"), result.get("post_id", ""), "", now))
+            results.append({"platform": platform, **result})
+        except Exception as exc:
+            message = f"{type(exc).__name__}: {exc}"[:1200]
+            with connect() as db:
+                db.execute("INSERT INTO publications(id,job_id,platform,status,error,created_at) VALUES(?,?,?,'failed',?,?)",
+                           (pub_id, job_id, platform, message, now))
+            results.append({"platform": platform, "status": "failed", "error": message})
+    return {"job_id": job_id, "results": results}
+
 @app.get("/api/settings/status")
 def settings_status():
     return {"ai_configured":bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
             "ai_base_url":os.getenv("AI_BASE_URL","http://localhost:3001/v1"),
             "model_set":bool(os.getenv("AI_MODEL")),
             "ai_requests_enabled":ai_requests_enabled(),
-            "publishing":"not_connected","rendering":renderer_status(),
+            "publishing":provider_status(),"rendering":renderer_status(),
             "resolution":os.getenv("VIDEO_RESOLUTION","1080p"),"tts_provider":os.getenv("TTS_PROVIDER","edge")}
 
 
