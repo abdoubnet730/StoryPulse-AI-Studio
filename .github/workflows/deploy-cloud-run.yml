@@ -60,3 +60,14 @@ jobs:
             --timeout 900 \
             --set-env-vars APP_ENV=production,APP_AUTH_USERNAME=storypulse-owner,DATABASE_PATH=/tmp/storypulse/storypulse.db,VIDEO_RESOLUTION=720p,AI_ALLOW_REQUESTS=false,TTS_PROVIDER=edge \
             --set-secrets APP_AUTH_PASSWORD=STORYPULSE_APP_PASSWORD:latest
+      - name: Verify live deployment
+        env:
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+        run: |
+          SERVICE_URL="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+          test -n "$SERVICE_URL"
+          curl --fail --silent --show-error "$SERVICE_URL/api/health"
+          STATUS="$(curl --silent --output /dev/null --write-out '%{http_code}' "$SERVICE_URL/")"
+          test "$STATUS" = "401"
