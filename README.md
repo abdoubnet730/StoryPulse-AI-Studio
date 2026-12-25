@@ -13,7 +13,7 @@ A local-first, queue-based studio for planning original storytelling videos acro
 - Official TikTok, Instagram Reels and YouTube publishing adapters with credential checks, explicit per-job consent, publishing history and a persistent scheduled-publication worker.
 - Safe defaults: no posting without account credentials and explicit consent, AI calls locked off until a zero-cost provider route is confirmed, no secrets committed.
 
-**Included:** local MP4 rendering from original motion-card storyboards, speech narration (free Edge TTS by default or a local system voice), and downloadable SRT captions. Rendering is 1080p vertical by default, using free local FFmpeg rendering; change `VIDEO_RESOLUTION=720p` in `.env` if exports are too slow on the computer. The generated scenes are designed motion cards, not stock footage or generative video. Social publishing adapters are included but remain disconnected until you authorize official platform credentials. TikTok and YouTube can publish local rendered files; Instagram Reels requires a publicly reachable HTTPS media URL from your own media host. Scheduled posts run only while the local app is running. The current supported deployment is a private local Windows workspace; do not expose this app to the public internet because authentication and multi-user access controls are not implemented. Cloud deployment requires a security and persistent-storage upgrade first.
+**Included:** local MP4 rendering from original motion-card storyboards, speech narration (free Edge TTS by default or a local system voice), and downloadable SRT captions. Rendering is 1080p vertical by default, using free local FFmpeg rendering; change `VIDEO_RESOLUTION=720p` in `.env` if exports are too slow on the computer. The generated scenes are designed motion cards, not stock footage or generative video. Social publishing adapters are included but remain disconnected until you authorize official platform credentials. TikTok and YouTube can publish local rendered files; Instagram Reels requires a publicly reachable HTTPS media URL from your own media host. Scheduled posts run only while the local app is running. The local Windows workspace remains the recommended full-production mode. Hosted deployments are protected single-user previews only: they use HTTP Basic authentication, one app instance, and temporary local storage. They are not a multi-user production system, and SQLite records, rendered videos, and scheduled work can be lost or stop when a free instance sleeps, restarts, or scales to zero.
 
 ## Windows setup
 Requires Python 3.10+ and an internet connection for the first dependency install and default Edge TTS voice generation. Double-click `start_windows.bat` to create the virtual environment, install dependencies, create `.env`, and start the local dashboard. Keep its terminal window open while using the studio.
@@ -57,3 +57,27 @@ The agent reads the task list from `tasks.json`, records task status, and uses a
 The workflow `.github/workflows/ceo-automation.yml` runs only when manually started from the repository Actions tab. Add `GEMINI_API_KEY` as a repository Actions secret before starting it. You can optionally add a repository variable named `GEMINI_MODEL`. The workflow runs the normal checks first and stores task results and workspace drafts as a short-lived workflow artifact. It is intentionally not scheduled, so it does not make unattended model calls or consume API quota in the background.
 
 Gemini API usage may be billable depending on the Google AI project, model, and current quota/pricing. Check the account's limits before enabling it. The CEO agent is a local/manual assistant, not a continuously running employee or a guarantee of autonomous production.
+
+
+## Free hosting previews: Render and Google Cloud Run
+
+A Dockerfile is included for both platforms. Hosted mode enables HTTP Basic authentication whenever `APP_ENV=production`; if either credential is missing, private routes fail closed with HTTP 503. The minimal `/api/health` probe remains public and returns no user data. Local development is unchanged.
+
+### Render (free preview)
+1. Open the repository in Render and create a Blueprint from `render.yaml`.
+2. Select the free instance. The blueprint disables automatic deploys and generates an `APP_AUTH_PASSWORD` value.
+3. After deployment, open the service's Environment page to view the generated password. Sign in with username `storypulse-owner` and that generated password.
+4. The free web service sleeps after 15 minutes without traffic and its local filesystem is temporary. Do not store valuable jobs or videos there. Free Render web services have 512 MB RAM, so heavy video rendering may run out of memory.
+
+### Google Cloud Run (more flexible preview)
+The workflow `.github/workflows/deploy-cloud-run.yml` is manual only. It runs all tests before deploying, uses GitHub OIDC (no downloaded service-account key), scales to zero, caps the service at one instance, and keeps video resolution at 720p. The web app's Basic Auth protects its dashboard and API routes.
+
+An eligible Google Cloud project with billing enabled and a configured Workload Identity Federation trust is required. Configure these GitHub Actions secrets: `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, and `GCP_SERVICE_ACCOUNT`. Configure repository variables `GCP_REGION` and `GCP_CLOUD_RUN_SERVICE`. In Google Secret Manager, create `STORYPULSE_APP_PASSWORD` with a strong password, and grant the Cloud Run runtime service account access to that secret. The deployer also needs permission to deploy Cloud Run services, build source, enable APIs, and act as the runtime service account. Then run Actions → storypulse-ai-studio and enter `DEPLOY` exactly.
+
+Cloud Run's published free tier includes monthly request/compute allowances, but billing must be configured and usage beyond the allowance, networking, storage, or other Google Cloud services can cost money. Set a billing budget/alerts before deployment; budgets are alerts, not hard spending caps. See [Cloud Run pricing](https://cloud.google.com/run/pricing) and [Google Cloud free tier limits](https://docs.cloud.google.com/free/docs/free-cloud-features).
+
+### Important limits shared by both hosted previews
+- SQLite and rendered MP4 files use temporary container storage; data can disappear on restart, redeploy, sleep, or scale-to-zero. Persistent storage/database is not included because a reliable zero-cost durable option is not guaranteed.
+- The in-process publication scheduler is not a durable cloud scheduler. It cannot guarantee scheduled posting while the service is asleep or scaled to zero.
+- Social publishing stays disconnected unless credentials are separately configured. AI generation stays disabled by default (`AI_ALLOW_REQUESTS=false`). Model APIs and TTS may have separate quotas or charges.
+- Use the local Windows version for valuable production work until durable storage, authentication/authorization, backups, and a persistent job queue are implemented and tested.
