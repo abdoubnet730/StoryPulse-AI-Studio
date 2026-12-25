@@ -1,24 +1,27 @@
 import base64
 
-import pytest
 from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.responses import PlainTextResponse
+from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from app.deployment_auth import DeploymentBasicAuthMiddleware
 
 
+async def home(request: Request):
+    return PlainTextResponse("private dashboard")
+
+
+async def health(request: Request):
+    return PlainTextResponse("ok")
+
+
 def make_client():
-    inner = Starlette()
-
-    @inner.route("/")
-    async def home(request):
-        return PlainTextResponse("private dashboard")
-
-    @inner.route("/api/health")
-    async def health(request):
-        return PlainTextResponse("ok")
-
+    inner = Starlette(routes=[
+        Route("/", home),
+        Route("/api/health", health),
+    ])
     inner.add_middleware(DeploymentBasicAuthMiddleware)
     return TestClient(inner)
 
