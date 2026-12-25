@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.pipeline import prepare_assets
@@ -144,6 +144,18 @@ def get_job_assets(job_id: str):
         if not row:
             raise HTTPException(404, "Job not found")
         return {"job_id": job_id, "storyboard": json.loads(row["storyboard"]), "srt": row["captions_srt"]}
+
+
+@app.get("/api/jobs/{job_id}/captions.srt")
+def download_captions(job_id: str):
+    with connect() as db:
+        row = db.execute("SELECT captions_srt FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        if not row["captions_srt"]:
+            raise HTTPException(404, "Captions have not been prepared")
+        return PlainTextResponse(row["captions_srt"], media_type="application/x-subrip",
+                                 headers={"Content-Disposition": f'attachment; filename="storypulse-{job_id}.srt"'})
 
 @app.get("/api/settings/status")
 def settings_status():
