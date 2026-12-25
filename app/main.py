@@ -84,6 +84,9 @@ class JobUpdate(BaseModel):
     status: Optional[str] = None
     script: Optional[str] = None
 
+class ChannelUpdate(BaseModel):
+    enabled: bool
+
 class BatchPlanRequest(BaseModel):
     target_seconds: int = Field(default=60, ge=60, le=900)
 
@@ -180,6 +183,25 @@ def list_channels():
 def list_jobs():
     with connect() as db:
         return [dict(r) for r in db.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 200")]
+
+@app.get("/api/analytics")
+def analytics():
+    with connect() as db:
+        totals = {r["status"]: r["count"] for r in db.execute("SELECT status, COUNT(*) AS count FROM jobs GROUP BY status")}
+        by_channel = [dict(r) for r in db.execute("""SELECT c.id,c.name,c.language,c.enabled,COUNT(j.id) AS episodes,SUM(CASE WHEN j.status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN j.status='review' THEN 1 ELSE 0 END) AS awaiting_review,SUM(CASE WHEN j.status='failed' THEN 1 ELSE 0 END) AS failed FROM channels c LEFT JOIN jobs j ON j.channel_id=c.id GROUP BY c.id ORDER BY c.id""")]
+        total = db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        rendered = db.execute("SELECT COUNT(*) FROM jobs WHERE render_path != ''").fetchone()[0]
+        scripted = db.execute("SELECT COUNT(*) FROM jobs WHERE TRIM(script) != ''").fetchone()[0]
+    return {"total_episodes":total,"rendered_videos":rendered,"scripted_episodes":scripted,"statuses":totals,"channels":by_channel}
+
+@app.patch("/api/channels/{channel_id}")
+def update_channel(channel_id: str, payload: ChannelUpdate):
+    with connect() as db:
+        row = db.execute("SELECT * FROM channels WHERE id=?", (channel_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Channel not found")
+        db.execute("UPDATE channels SET enabled=? WHERE id=?", (1 if payload.enabled else 0, channel_id))
+        return dict(db.execute("SELECT * FROM channels WHERE id=?", (channel_id,)).fetchone())
 
 @app.post("/api/jobs")
 def create_job(payload: JobCreate):
