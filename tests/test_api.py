@@ -38,3 +38,21 @@ def test_prepare_assets_endpoint_creates_storyboard_and_srt():
     assert "-->" in prepared.json()["srt"]
     assets = client.get(f"/api/jobs/{job['id']}/assets")
     assert assets.json()["srt"] == prepared.json()["srt"]
+
+def test_prepare_requires_script_and_downloads_srt():
+    channels = client.get("/api/channels").json()
+    job = client.post("/api/jobs", json={
+        "channel_id": channels[0]["id"], "topic": "Another caption test",
+        "episode": 1, "target_seconds": 60
+    }).json()
+    missing = client.post(f"/api/jobs/{job['id']}/prepare")
+    assert missing.status_code == 400
+    client.patch(f"/api/jobs/{job['id']}", json={
+        "script": "A story begins with a surprising clue. " * 30
+    })
+    prepared = client.post(f"/api/jobs/{job['id']}/prepare")
+    assert prepared.status_code == 200
+    download = client.get(f"/api/jobs/{job['id']}/captions.srt")
+    assert download.status_code == 200
+    assert "Content-Disposition" in download.headers
+    assert "-->" in download.text
