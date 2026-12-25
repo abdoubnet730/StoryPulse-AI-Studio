@@ -43,3 +43,15 @@ def test_mp4_render_pipeline_with_local_silent_audio(tmp_path, monkeypatch):
     assert target.exists() and target.stat().st_size > 100_000
     assert result["width"] == 720 and result["height"] == 1280
     assert Path(result["captions_path"]).exists()
+    # The final MP4 must retain the complete narration, not stop at the
+    # shortest still-image input used for one scene or subtitle interval.
+    probe = __import__("subprocess").run(
+        [ffmpeg, "-i", str(target), "-f", "null", "-"],
+        capture_output=True, text=True, timeout=180
+    )
+    import re
+    match = re.search(r"Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)", probe.stderr)
+    assert match is not None
+    actual_seconds = int(match.group(1))*3600 + int(match.group(2))*60 + float(match.group(3))
+    assert actual_seconds >= 59
+
