@@ -3,3 +3,5 @@
 .jobtools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.mini{font-size:11px;padding:8px 10px;border-radius:9px;border:1px solid #34425a;background:#192538;color:#dce8ff;cursor:pointer}.mini:disabled{opacity:.4;cursor:not-allowed}.assetlinks{margin-top:12px}.assetlinks a{color:#9bc5ff;text-decoration:none;font-size:13px}.assetlinks a:hover{text-decoration:underline}
 
 .assetlinks{display:flex;gap:18px;flex-wrap:wrap}.assetlinks a{margin-right:12px}
+
+#batchBtn{background:#263c53;color:#d9eaff;border:1px solid #45617e}
