@@ -114,12 +114,14 @@ def plan_daily_batch(payload: BatchPlanRequest):
         raise HTTPException(503, "Configure your local AI gateway in .env before planning a batch.")
     with connect() as db:
         channels = [dict(r) for r in db.execute("SELECT * FROM channels WHERE enabled=1 ORDER BY id")]
+    if not channels:
+        raise HTTPException(400, "Enable at least one channel before planning a batch.")
     trend_data = get_trends()
     trend_titles = [x["title"] for x in trend_data["items"][:30]]
     try:
         from openai import OpenAI
         client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
-        prompt = f"""Create a one-day original short-form video slate for exactly these ten channels.
+        prompt = f"""Create a one-day original short-form video slate for exactly these enabled channels.
 For EACH channel create one five-episode mini-series, with five distinct episode topics in a logical sequence.
 Keep each topic within that channel's niche and language. Use current trend signals only when genuinely relevant; never force an unrelated trend.
 Return only valid JSON as an array of objects: {{\"channel_id\":\"exact supplied id\",\"series_title\":\"...\",\"episodes\":[\"...\",\"...\",\"...\",\"...\",\"...\"]}}.
@@ -148,7 +150,8 @@ Trend signals (may be empty or irrelevant): {json.dumps(trend_titles, ensure_asc
                 job_id=str(uuid.uuid4())
                 db.execute("INSERT INTO jobs(id,channel_id,topic,episode,target_seconds,status,created_at,updated_at) VALUES(?,?,?,?,?,'planned',?,?)",(job_id,channel_id,topic,episode_number,payload.target_seconds,now,now))
                 created.append({"id":job_id,"channel_id":channel_id,"episode":episode_number,"topic":topic})
-        if len(created)!=50: raise HTTPException(502,f"Topic planner returned {len(created)} of 50 valid episodes. No batch was accepted.")
+        expected_count = len(channels) * 5
+        if len(created) != expected_count: raise HTTPException(502,f"Topic planner returned {len(created)} of {expected_count} valid episodes. No batch was accepted.")
         return {"created":len(created),"channels":len(by_id),"jobs":created,"trend_signals_used":len(trend_titles),"trend_source":trend_data["source"],"trend_feed_partial":trend_data["partial"]}
     except HTTPException: raise
     except Exception as exc: raise HTTPException(502,f"Batch planning failed: {type(exc).__name__}: {exc}")
