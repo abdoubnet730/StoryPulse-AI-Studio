@@ -1,0 +1,26 @@
+[
+  {
+    "id": "storypulse-audit-001",
+    "title": "Audit StoryPulse production pipeline and renderer",
+    "details": "Inspect app/pipeline.py, app/renderer.py, app/main.py and related tests. Identify verified defects and practical improvements. Do not change project source files.",
+    "acceptance_criteria": [
+      "Every finding cites a real file path and relevant behavior.",
+      "Run the available repository checks and report their actual results.",
+      "Write any proposed patch only under workspace/.",
+      "Do not claim source changes were applied."
+    ],
+    "status": "pending"
+  },
+  {
+    "id": "storypulse-audit-002",
+    "title": "Review publishing integration reliability and safeguards",
+    "details": "Inspect app/publishing.py and the publishing routes in app/main.py. Identify API, scheduling, consent, retry, and privacy risks. Do not publish anything or change credentials.",
+    "acceptance_criteria": [
+      "Findings are based on inspected repository source.",
+      "No social account is accessed and no post is sent.",
+      "Any proposed patch is written only under workspace/.",
+      "Clearly distinguish verified behavior from recommendations."
+    ],
+    "status": "pending"
+  }
+]
