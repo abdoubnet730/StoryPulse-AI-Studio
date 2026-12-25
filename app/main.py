@@ -1,5 +1,5 @@
 from __future__ import annotations
-import os, sqlite3, uuid, json
+import os, sqlite3, uuid, json, re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -257,7 +257,7 @@ def _render_job(job_id: str) -> None:
                 raw = prepare_assets(row["script"], row["target_seconds"])
                 captions = raw["captions"]
         resolution = os.getenv("VIDEO_RESOLUTION", "1080p").lower()
-        if resolution not in {"1080p", "1080p"}:
+        if resolution not in {"720p", "1080p"}:
             resolution = "1080p"
         output = ROOT / "exports" / job_id / f"storypulse-{job_id}.mp4"
         with RENDER_LOCK:
