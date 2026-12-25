@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: storypulse-ai-studio
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    autoDeploy: false
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_AUTH_USERNAME
+        value: storypulse-owner
+      - key: APP_AUTH_PASSWORD
+        generateValue: true
+      - key: DATABASE_PATH
+        value: /tmp/storypulse/storypulse.db
+      - key: VIDEO_RESOLUTION
+        value: 720p
+      - key: AI_ALLOW_REQUESTS
+        value: "false"
+      - key: TTS_PROVIDER
+        value: edge
