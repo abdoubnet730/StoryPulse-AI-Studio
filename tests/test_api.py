@@ -56,3 +56,12 @@ def test_prepare_requires_script_and_downloads_srt():
     assert download.status_code == 200
     assert "Content-Disposition" in download.headers
     assert "-->" in download.text
+
+def test_render_endpoint_requires_saved_script():
+    channels = client.get("/api/channels").json()
+    job = client.post("/api/jobs", json={
+        "channel_id": channels[0]["id"], "topic": "Render validation story",
+        "episode": 1, "target_seconds": 60
+    }).json()
+    response = client.post(f"/api/jobs/{job['id']}/render")
+    assert response.status_code == 400
