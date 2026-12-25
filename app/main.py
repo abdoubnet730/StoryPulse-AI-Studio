@@ -1,5 +1,5 @@
 from __future__ import annotations
-import os, sqlite3, uuid, json, re
+import os, sqlite3, uuid, json, re, asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -59,6 +59,12 @@ def init_db():
             id TEXT PRIMARY KEY, job_id TEXT NOT NULL, platform TEXT NOT NULL,
             status TEXT NOT NULL, platform_post_id TEXT NOT NULL DEFAULT '',
             error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS publication_queue (
+            id TEXT PRIMARY KEY, job_id TEXT NOT NULL, platforms_json TEXT NOT NULL,
+            caption TEXT NOT NULL, privacy TEXT NOT NULL, public_video_url TEXT NOT NULL DEFAULT '',
+            scheduled_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled',
+            results_json TEXT NOT NULL DEFAULT '{}', error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
         columns = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
         if "storyboard" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN storyboard TEXT NOT NULL DEFAULT '[]'")
@@ -99,6 +105,9 @@ class PublishRequest(BaseModel):
     caption: str = Field(default="", max_length=2200)
     privacy: str = "private"
     public_video_url: str = ""
+
+class SchedulePublishRequest(PublishRequest):
+    scheduled_at: str
 
 class BatchPlanRequest(BaseModel):
     target_seconds: int = Field(default=60, ge=60, le=900)
@@ -363,7 +372,8 @@ def download_video(job_id: str):
 def publishing_status():
     with connect() as db:
         history = [dict(r) for r in db.execute("SELECT id,job_id,platform,status,platform_post_id,error,created_at FROM publications ORDER BY created_at DESC LIMIT 50")]
-    return {"providers": provider_status(), "history": history}
+        scheduled = [dict(r) for r in db.execute("SELECT id,job_id,platforms_json,scheduled_at,status,error FROM publication_queue ORDER BY scheduled_at DESC LIMIT 50")]
+    return {"providers": provider_status(), "history": history, "scheduled": scheduled}
 
 @app.post("/api/jobs/{job_id}/publish")
 def publish_job(job_id: str, payload: PublishRequest):
@@ -396,6 +406,82 @@ def publish_job(job_id: str, payload: PublishRequest):
                            (pub_id, job_id, platform, message, now))
             results.append({"platform": platform, "status": "failed", "error": message})
     return {"job_id": job_id, "results": results}
+
+@app.post("/api/jobs/{job_id}/schedule")
+def schedule_job_publication(job_id: str, payload: SchedulePublishRequest):
+    if not payload.consent:
+        raise HTTPException(400, "Explicit consent is required to schedule publication.")
+    platforms = list(dict.fromkeys(payload.platforms))
+    if not platforms or any(p not in {"tiktok", "instagram", "youtube"} for p in platforms):
+        raise HTTPException(400, "Choose at least one supported platform.")
+    try:
+        scheduled = datetime.fromisoformat(payload.scheduled_at.replace("Z", "+00:00"))
+        if scheduled.tzinfo is None:
+            raise ValueError("Timezone required")
+        scheduled = scheduled.astimezone(timezone.utc)
+    except ValueError:
+        raise HTTPException(400, "scheduled_at must be an ISO timestamp including a timezone.")
+    if (scheduled - datetime.now(timezone.utc)).total_seconds() < 60:
+        raise HTTPException(400, "Choose a time at least one minute in the future.")
+    with connect() as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Episode not found")
+        if row["status"] not in {"review", "completed"} or not row["render_path"]:
+            raise HTTPException(400, "Only a rendered, reviewed episode can be scheduled.")
+        queue_id, now = str(uuid.uuid4()), datetime.now(timezone.utc).isoformat()
+        db.execute("INSERT INTO publication_queue(id,job_id,platforms_json,caption,privacy,public_video_url,scheduled_at,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'scheduled',?,?)",
+                   (queue_id, job_id, json.dumps(platforms), payload.caption.strip() or row["topic"], payload.privacy, payload.public_video_url, scheduled.isoformat(), now, now))
+    return {"id": queue_id, "status": "scheduled", "scheduled_at": scheduled.isoformat(), "platforms": platforms}
+
+@app.get("/api/publications")
+def list_publications():
+    with connect() as db:
+        return {
+            "history": [dict(r) for r in db.execute("SELECT * FROM publications ORDER BY created_at DESC LIMIT 100")],
+            "queue": [dict(r) for r in db.execute("SELECT * FROM publication_queue ORDER BY scheduled_at DESC LIMIT 100")]
+        }
+
+async def _publication_scheduler():
+    while True:
+        try:
+            now = datetime.now(timezone.utc).isoformat()
+            with connect() as db:
+                due = [dict(r) for r in db.execute("SELECT * FROM publication_queue WHERE status='scheduled' AND scheduled_at<=? ORDER BY scheduled_at LIMIT 5", (now,))]
+                for item in due:
+                    db.execute("UPDATE publication_queue SET status='processing',updated_at=? WHERE id=? AND status='scheduled'", (now, item["id"]))
+            for item in due:
+                results = []
+                with connect() as db:
+                    job = db.execute("SELECT render_path FROM jobs WHERE id=?", (item["job_id"],)).fetchone()
+                if not job:
+                    raise RuntimeError("Scheduled episode no longer exists")
+                for platform in json.loads(item["platforms_json"]):
+                    pub_id, created = str(uuid.uuid4()), datetime.now(timezone.utc).isoformat()
+                    try:
+                        result = await asyncio.to_thread(publish_video, platform, job["render_path"], item["caption"], item["privacy"], item["public_video_url"])
+                        results.append({"platform": platform, **result})
+                        with connect() as db:
+                            db.execute("INSERT INTO publications(id,job_id,platform,status,platform_post_id,error,created_at) VALUES(?,?,?,?,?,?,?)",
+                                       (pub_id, item["job_id"], platform, result.get("status", "submitted"), result.get("post_id", ""), "", created))
+                    except Exception as exc:
+                        message = str(exc)[:1200]
+                        results.append({"platform": platform, "status": "failed", "error": message})
+                        with connect() as db:
+                            db.execute("INSERT INTO publications(id,job_id,platform,status,error,created_at) VALUES(?,?,?,'failed',?,?)",
+                                       (pub_id, item["job_id"], platform, message, created))
+                failures = [x for x in results if x.get("status") == "failed"]
+                final_status = "partial" if failures and len(failures) < len(results) else "failed" if failures else "completed"
+                with connect() as db:
+                    db.execute("UPDATE publication_queue SET status=?,results_json=?,error=?,updated_at=? WHERE id=?",
+                               (final_status, json.dumps(results), "; ".join(x["error"] for x in failures)[:1800], datetime.now(timezone.utc).isoformat(), item["id"]))
+        except Exception:
+            pass
+        await asyncio.sleep(15)
+
+@app.on_event("startup")
+async def start_publication_scheduler():
+    asyncio.create_task(_publication_scheduler())
 
 @app.get("/api/settings/status")
 def settings_status():
