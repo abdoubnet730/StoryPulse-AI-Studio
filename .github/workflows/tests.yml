@@ -19,3 +19,5 @@ jobs:
       - run: python -m compileall -q app tests
       - run: node --check static/app.js
       - run: pytest -q
+      - name: Build deployment container
+        run: docker build --tag storypulse-ai-studio:ci .
