@@ -334,7 +334,7 @@ def generate_job_script(job_id: str):
     try:
         from openai import OpenAI
         client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
-        minimum_words = max(130, int(row["target_seconds"]*2.35))
+        minimum_words = max(150, int(row["target_seconds"]*2.6))
         prompt = f"""Write an original narrated short-form story script.
 Channel: {row['channel_name']} | Niche: {row['niche']} | Language: {row['language']}
 Topic: {row['topic']} | Episode: {row['episode']} of a five-part series.
@@ -368,8 +368,12 @@ def generate_script(payload: ScriptRequest):
 Channel: {channel['name']} | Niche: {channel['niche']} | Language: {channel['language']}
 Topic: {payload.topic} | Episode: {payload.episode} of 5
 Series context: {payload.series_context or 'Create a coherent five-episode arc.'}
-At least {max(130, int(payload.target_seconds*2.35))} spoken words and target approximately {payload.target_seconds} seconds. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues on separate lines."""
+At least {max(130, int(payload.target_seconds*2.6))} spoken words and target approximately {payload.target_seconds} seconds. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues on separate lines."""
         result = client.chat.completions.create(model=model, messages=[{"role":"user","content":prompt}], temperature=0.75)
-        return {"script":result.choices[0].message.content or "", "model":model, "channel_id":payload.channel_id}
+        script = result.choices[0].message.content or ""
+        spoken = re.sub(r"\[VISUAL\][^\n]*", "", script, flags=re.IGNORECASE)
+        if len(spoken.split()) < max(130, int(payload.target_seconds*2.6)):
+            raise ValueError("The model returned a script shorter than the selected duration requires. Retry generation.")
+        return {"script":script, "model":model, "channel_id":payload.channel_id}
     except Exception as exc:
         raise HTTPException(502, f"AI gateway request failed: {type(exc).__name__}: {exc}")
