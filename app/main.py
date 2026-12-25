@@ -575,3 +575,38 @@ At least {max(130, int(payload.target_seconds*2.6))} spoken words and target app
         return {"script":script, "model":model, "channel_id":payload.channel_id}
     except Exception as exc:
         raise HTTPException(502, f"AI gateway request failed: {type(exc).__name__}: {exc}")
+
+
+@app.get("/api/ceo/report")
+def ceo_supervisor_report():
+    """Read-only CEO briefing; optional Gemini enhancement respects the global AI lock."""
+    with connect() as db:
+        channels = [dict(r) for r in db.execute("SELECT id,name,language,enabled FROM channels ORDER BY language,name")]
+        total = db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        scripted = db.execute("SELECT COUNT(*) FROM jobs WHERE TRIM(script) != ''").fetchone()[0]
+        rendered = db.execute("SELECT COUNT(*) FROM jobs WHERE render_path != ''").fetchone()[0]
+        statuses = {r["status"]: r["count"] for r in db.execute("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status")}
+    from app.ceo_agent import build_ceo_report
+    pre = renderer_status()
+    snapshot = {"channels": channels, "jobs": {"total": total, "scripted": scripted, "rendered": rendered, "statuses": statuses},
+                "ai_requests_enabled": ai_requests_enabled(), "ffmpeg_available": pre.get("available", False),
+                "publishing_connected": any(provider_status().values())}
+    report = build_ceo_report(snapshot)
+    report["ai_enhanced"] = False
+    report["model"] = None
+    if ai_requests_enabled() and ai_configured():
+        try:
+            prompt = ("You are the read-only CEO supervisor for a short-form media production studio. "
+                      "Analyze this operational snapshot and return a concise executive briefing with "
+                      "summary, top three priorities, risks, and next actions. Do not claim views, revenue, "
+                      "virality, or successful publishing without evidence. Do not propose spending or "
+                      "execute actions. Preserve the human-approval guardrails. Snapshot: " + json.dumps(report, ensure_ascii=False))
+            briefing, model = generate_ai_text(prompt, temperature=0.25)
+            report["executive_briefing"] = briefing
+            report["ai_enhanced"] = True
+            report["model"] = model
+        except Exception as exc:
+            report["ai_error"] = f"{type(exc).__name__}: {exc}"[:300]
+    else:
+        report["executive_briefing"] = report["summary"] + " " + " ".join(item["title"] + ": " + item["action"] for item in report["priorities"])
+    return report
