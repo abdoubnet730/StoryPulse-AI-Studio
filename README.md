@@ -40,3 +40,20 @@ The Publishing panel shows whether credentials are configured. Add tokens only t
 - Instagram: use the official Instagram API with Instagram Login, an eligible Professional account and the content-publishing permission. The rendered MP4 must be available at a public HTTPS URL when publishing a Reel.
 - YouTube: enable YouTube Data API v3 in a Google Cloud project and use OAuth credentials with the `youtube.upload` scope. Store the refresh token and client credentials locally.
 Scheduling is stored in the local SQLite database and is processed while StoryPulse is running. It is not a cloud scheduler and cannot run while the PC is off or the app is closed. Platform approvals, account age rules and terms still apply.
+
+## Optional Gemini CEO agent
+StoryPulse includes an opt-in Gemini orchestration CLI with planner, coder, writer, and independent QA roles. It is separate from the FreeLLMAPI gateway used for video scripts and topic planning.
+
+### Local Windows setup
+1. Install the project requirements: `pip install -r requirements.txt`.
+2. Copy `.env.example` to `.env` if you have not already done so.
+3. Add your Gemini API key to the local `.env` file as `GEMINI_API_KEY=...`. Keep the key private and never commit it.
+4. Optionally set `GEMINI_MODEL=gemini-3.5-flash`.
+5. Run `python -m app.ceo_agent` from the project folder.
+
+The agent reads the task list from `tasks.json`, records task status, and uses a private `workspace/` folder for draft files. Its project reader is read-only, excludes secrets and private runtime folders, and its write tool cannot modify application source. Its verification tool accepts only the named compile, JavaScript syntax, and pytest profiles; arbitrary shell commands are not exposed. The agent cannot publish videos, authorize social accounts, or make purchases.
+
+### Optional GitHub Actions run
+The workflow `.github/workflows/ceo-automation.yml` runs only when manually started from the repository Actions tab. Add `GEMINI_API_KEY` as a repository Actions secret before starting it. You can optionally add a repository variable named `GEMINI_MODEL`. The workflow runs the normal checks first and stores task results and workspace drafts as a short-lived workflow artifact. It is intentionally not scheduled, so it does not make unattended model calls or consume API quota in the background.
+
+Gemini API usage may be billable depending on the Google AI project, model, and current quota/pricing. Check the account's limits before enabling it. The CEO agent is a local/manual assistant, not a continuously running employee or a guarantee of autonomous production.
