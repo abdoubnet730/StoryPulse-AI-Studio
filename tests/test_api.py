@@ -72,3 +72,9 @@ def test_preflight_reports_safe_defaults():
     assert response.json()["automatic_spending"] is False
     assert response.json()["publishing_connected"] is False
     assert response.json()["video_resolution"] in {"720p", "1080p"}
+
+def test_trends_endpoint_is_resilient():
+    response = client.get("/api/trends")
+    assert response.status_code == 200
+    assert "items" in response.json()
+    assert "partial" in response.json()
