@@ -33,6 +33,9 @@ CHANNELS = [
     ("inventions","Tomorrow Lab","Inventions and futuristic concepts","English"),
 ]
 
+def ai_requests_enabled() -> bool:
+    return os.getenv("AI_ALLOW_REQUESTS", "false").lower() == "true"
+
 def connect():
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
@@ -101,6 +104,8 @@ def trends():
 
 @app.post("/api/batch/plan")
 def plan_daily_batch(payload: BatchPlanRequest):
+    if not ai_requests_enabled():
+        raise HTTPException(403, "AI calls are disabled by the zero-cost safety lock. Enable AI_ALLOW_REQUESTS only after confirming your gateway route is free.")
     api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
     if not api_key or not model:
         raise HTTPException(503, "Configure your local AI gateway in .env before planning a batch.")
@@ -156,7 +161,8 @@ def preflight():
         "tts_provider": os.getenv("TTS_PROVIDER", "edge"),
         "ai_configured": bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
         "publishing_connected": False,
-        "automatic_spending": False,
+        ""automatic_spending": False,
+        "ai_requests_enabled": ai_requests_enabled(),
     }
 
 @app.get("/api/health")
@@ -318,7 +324,7 @@ def settings_status():
     return {"ai_configured":bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
             "ai_base_url":os.getenv("AI_BASE_URL","http://localhost:3001/v1"),
             "model_set":bool(os.getenv("AI_MODEL")),
-            "auto_spend":os.getenv("AUTO_SPEND","false").lower()=="true",
+            "ai_requests_enabled":ai_requests_enabled(),
             "publishing":"not_connected","rendering":renderer_status(),
             "resolution":os.getenv("VIDEO_RESOLUTION","1080p"),"tts_provider":os.getenv("TTS_PROVIDER","edge")}
 
