@@ -62,6 +62,12 @@ def test_get_client_requires_key(monkeypatch):
         ceo_agent.get_client()
 
 
+def test_get_client_initializes_sdk_without_network(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "unit-test-key")
+    client = ceo_agent.get_client()
+    assert hasattr(client, "interactions")
+
+
 def test_ask_structured_uses_interactions_response_schema():
     class FakeClient:
         class Interactions:
