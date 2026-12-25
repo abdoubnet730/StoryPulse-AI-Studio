@@ -281,7 +281,7 @@ def render_video(script: str, storyboard: list[dict[str, Any]], captions: list[d
         command = inputs + ["-filter_complex",";".join(filters),"-map",f"[{last_label}]",
                             "-map",f"{len(cards)}:a:0","-c:v","libx264","-preset","veryfast",
                             "-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k",
-                            "-movflags","+faststart","-shortest",str(output)]
+                            "-movflags","+faststart",str(output)]
         result = subprocess.run(command, capture_output=True, text=True, timeout=max(600,int(duration*15)))
         if result.returncode != 0 or not output.exists() or output.stat().st_size < 100_000:
             detail = (result.stderr or result.stdout)[-1800:]
