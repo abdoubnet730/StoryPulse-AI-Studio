@@ -154,9 +154,8 @@ def trends():
 def plan_daily_batch(payload: BatchPlanRequest):
     if not ai_requests_enabled():
         raise HTTPException(403, "AI calls are disabled by the zero-cost safety lock. Enable AI_ALLOW_REQUESTS only after confirming your gateway route is free.")
-    api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
-    if not api_key or not model:
-        raise HTTPException(503, "Configure your local AI gateway in .env before planning a batch.")
+    if not ai_configured():
+        raise HTTPException(503, "Add GEMINI_API_KEY to the Render environment.")
     with connect() as db:
         channels = [dict(r) for r in db.execute("SELECT * FROM channels WHERE enabled=1 ORDER BY id")]
     if not channels:
@@ -165,8 +164,6 @@ def plan_daily_batch(payload: BatchPlanRequest):
     arabic_trend_titles = [x["title"] for x in trend_data["arabic"]["items"][:30]]
     english_trend_titles = [x["title"] for x in trend_data["english"]["items"][:30]]
     try:
-        from openai import OpenAI
-        client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
         prompt = f"""Create a one-day original short-form video slate for exactly these enabled channels.
 For EACH channel create one five-episode mini-series, with five distinct episode topics in a logical sequence.
 Keep each topic within that channel's niche and language. Use current trend signals only when genuinely relevant; never force an unrelated trend.
