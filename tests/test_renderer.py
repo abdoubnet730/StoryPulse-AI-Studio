@@ -50,7 +50,7 @@ def test_mp4_render_pipeline_with_local_silent_audio(tmp_path, monkeypatch):
         capture_output=True, text=True, timeout=180
     )
     import re
-    match = re.search(r"Duration:\\s*(\\d+):(\\d+):(\\d+(?:\\.\\d+)?)", probe.stderr)
+    match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr)
     assert match is not None
     actual_seconds = int(match.group(1))*3600 + int(match.group(2))*60 + float(match.group(3))
     assert actual_seconds >= 59
