@@ -102,3 +102,21 @@ def test_reviewed_episode_can_be_marked_completed():
     response = client.patch(f"/api/jobs/{job['id']}", json={"status": "completed"})
     assert response.status_code == 200
     assert response.json()["status"] == "completed"
+
+
+def test_analytics_endpoint_reports_channel_and_episode_totals():
+    response = client.get("/api/analytics")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total_episodes"] >= 0
+    assert payload["scripted_episodes"] >= 0
+    assert len(payload["channels"]) == 10
+
+def test_channel_can_be_paused_and_resumed():
+    channel = client.get("/api/channels").json()[0]
+    paused = client.patch(f"/api/channels/{channel['id']}", json={"enabled": False})
+    assert paused.status_code == 200
+    assert paused.json()["enabled"] == 0
+    resumed = client.patch(f"/api/channels/{channel['id']}", json={"enabled": True})
+    assert resumed.status_code == 200
+    assert resumed.json()["enabled"] == 1
