@@ -1,0 +1,31 @@
+# StoryPulse AI Studio
+
+A local-first, queue-based studio for planning original storytelling videos across ten distinct channels.
+
+## Included
+- FastAPI backend with SQLite persistence.
+- Dashboard for channels, production queue, and system checks.
+- Optional OpenAI-compatible text generation through a local FreeLLMAPI gateway.
+- Safe defaults: no automatic posting, no paid services, no hidden spend, and no secrets committed.
+
+**Not yet included or verified:** video rendering, image/audio generation, and social publishing. These require separate integrations and tests. The app does not spend money or publish content.
+
+## Windows setup
+Requires Python 3.10+.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn app.main:app --reload
+```
+Open http://127.0.0.1:8000.
+
+## Optional FreeLLMAPI
+Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. Text generation success does not imply free media generation.
+
+## API
+`/api/health`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`. API docs: `/docs`.
+
+The ten initial channels are two Arabic and eight English concepts. Jobs stay planned until production stages are implemented. Publishing must later use official APIs and authorized accounts. Review all scripts and media rights before posting.
