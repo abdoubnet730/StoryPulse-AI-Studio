@@ -586,7 +586,7 @@ def ceo_supervisor_report():
         scripted = db.execute("SELECT COUNT(*) FROM jobs WHERE TRIM(script) != ''").fetchone()[0]
         rendered = db.execute("SELECT COUNT(*) FROM jobs WHERE render_path != ''").fetchone()[0]
         statuses = {r["status"]: r["count"] for r in db.execute("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status")}
-    from app.ceo_agent import build_ceo_report
+    from app.ceo_supervisor import build_ceo_report
     pre = renderer_status()
     snapshot = {"channels": channels, "jobs": {"total": total, "scripted": scripted, "rendered": rendered, "statuses": statuses},
                 "ai_requests_enabled": ai_requests_enabled(), "ffmpeg_available": pre.get("available", False),
