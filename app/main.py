@@ -161,7 +161,7 @@ def preflight():
         "tts_provider": os.getenv("TTS_PROVIDER", "edge"),
         "ai_configured": bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
         "publishing_connected": False,
-        ""automatic_spending": False,
+        "automatic_spending": False,
         "ai_requests_enabled": ai_requests_enabled(),
     }
 
@@ -335,6 +335,8 @@ def generate_job_script(job_id: str):
         row = db.execute("SELECT j.*,c.name AS channel_name,c.niche,c.language FROM jobs j JOIN channels c ON c.id=j.channel_id WHERE j.id=?", (job_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Job not found")
+    if not ai_requests_enabled():
+        raise HTTPException(403, "AI calls are disabled by the zero-cost safety lock. Enable AI_ALLOW_REQUESTS only after confirming your gateway route is free.")
     api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
     if not api_key or not model:
         raise HTTPException(503, "Configure your local AI gateway in .env before generating scripts.")
@@ -365,6 +367,8 @@ def generate_script(payload: ScriptRequest):
         channel = db.execute("SELECT * FROM channels WHERE id=?", (payload.channel_id,)).fetchone()
     if not channel:
         raise HTTPException(404, "Channel not found")
+    if not ai_requests_enabled():
+        raise HTTPException(403, "AI calls are disabled by the zero-cost safety lock. Enable AI_ALLOW_REQUESTS only after confirming your gateway route is free.")
     api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
     if not api_key or not model:
         raise HTTPException(503, "AI is not configured. Add your local gateway key and model ID to .env.")
