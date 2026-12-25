@@ -83,6 +83,8 @@ def init_db():
 
 init_db()
 app = FastAPI(title="StoryPulse AI Studio", version="0.1.0")
+from app.deployment_auth import DeploymentBasicAuthMiddleware
+app.add_middleware(DeploymentBasicAuthMiddleware)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 class JobCreate(BaseModel):
