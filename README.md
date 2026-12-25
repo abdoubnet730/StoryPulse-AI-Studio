@@ -5,10 +5,12 @@ A local-first, queue-based studio for planning original storytelling videos acro
 ## Included
 - FastAPI backend with SQLite persistence.
 - Dashboard for channels, production queue, and system checks.
+- Script-to-storyboard preparation using [VISUAL] cues.
+- Readable caption segmentation and downloadable SubRip (.srt) subtitle files.
 - Optional OpenAI-compatible text generation through a local FreeLLMAPI gateway.
 - Safe defaults: no automatic posting, no paid services, no hidden spend, and no secrets committed.
 
-**Not yet included or verified:** video rendering, image/audio generation, and social publishing. These require separate integrations and tests. The app does not spend money or publish content.
+**Not yet included or verified:** actual video rendering, image/audio generation, narration, and social publishing. These require separate integrations and tests. The app does not spend money or publish content.
 
 ## Windows setup
 Requires Python 3.10+.
@@ -26,6 +28,6 @@ Open http://127.0.0.1:8000.
 Set `AI_BASE_URL=http://localhost:3001/v1`, `AI_API_KEY` to your local gateway key, and `AI_MODEL` to an ID returned by `/v1/models`. Keep the key only in `.env`; never commit it or paste it into chat. Text generation success does not imply free media generation.
 
 ## API
-`/api/health`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`. API docs: `/docs`.
+`/api/health`, `/api/channels`, `/api/jobs`, `/api/settings/status`, `POST /api/jobs`, `PATCH /api/jobs/{job_id}`, `POST /api/scripts/generate`. API docs: `/docs`. Asset preparation: `POST /api/jobs/{job_id}/prepare`; asset preview: `GET /api/jobs/{job_id}/assets`; subtitle download: `GET /api/jobs/{job_id}/captions.srt`.
 
 The ten initial channels are two Arabic and eight English concepts. Jobs stay planned until production stages are implemented. Publishing must later use official APIs and authorized accounts. Review all scripts and media rights before posting.
