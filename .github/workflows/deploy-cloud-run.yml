@@ -1,0 +1,56 @@
+name: storypulse-ai-studio
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: "Type DEPLOY to deploy the protected Cloud Run preview"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: storypulse-cloud-run
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_deploy == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q app tests
+      - run: node --check static/app.js
+      - run: pytest -q
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Configure Artifact Registry
+        run: gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+      - name: Deploy protected service
+        env:
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ vars.GCP_REGION }}
+          SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+        run: |
+          test -n "$PROJECT_ID"
+          test -n "$REGION"
+          test -n "$SERVICE"
+          gcloud run deploy "$SERVICE" \
+            --source . \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --platform managed \
+            --allow-unauthenticated \
+            --min 0 \
+            --max 1 \
+            --concurrency 1 \
+            --cpu 1 \
+            --memory 1Gi \
+            --timeout 900 \
+            --set-env-vars APP_ENV=production,APP_AUTH_USERNAME=storypulse-owner,DATABASE_PATH=/tmp/storypulse/storypulse.db,VIDEO_RESOLUTION=720p,AI_ALLOW_REQUESTS=false,TTS_PROVIDER=edge \
+            --set-secrets APP_AUTH_PASSWORD=STORYPULSE_APP_PASSWORD:latest
