@@ -152,7 +152,7 @@ def preflight():
         "database": "connected",
         "ffmpeg": render.get("available", False),
         "ffmpeg_version": render.get("version", ""),
-        "video_resolution": os.getenv("VIDEO_RESOLUTION", "720p"),
+        "video_resolution": os.getenv("VIDEO_RESOLUTION", "1080p"),
         "tts_provider": os.getenv("TTS_PROVIDER", "edge"),
         "ai_configured": bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
         "publishing_connected": False,
@@ -256,9 +256,9 @@ def _render_job(job_id: str) -> None:
                 storyboard = json.loads(row["storyboard"])
                 raw = prepare_assets(row["script"], row["target_seconds"])
                 captions = raw["captions"]
-        resolution = os.getenv("VIDEO_RESOLUTION", "720p").lower()
-        if resolution not in {"720p", "1080p"}:
-            resolution = "720p"
+        resolution = os.getenv("VIDEO_RESOLUTION", "1080p").lower()
+        if resolution not in {"1080p", "1080p"}:
+            resolution = "1080p"
         output = ROOT / "exports" / job_id / f"storypulse-{job_id}.mp4"
         with RENDER_LOCK:
             result = render_video(row["script"], storyboard, captions, row["channel_name"],
@@ -320,7 +320,7 @@ def settings_status():
             "model_set":bool(os.getenv("AI_MODEL")),
             "auto_spend":os.getenv("AUTO_SPEND","false").lower()=="true",
             "publishing":"not_connected","rendering":renderer_status(),
-            "resolution":os.getenv("VIDEO_RESOLUTION","720p"),"tts_provider":os.getenv("TTS_PROVIDER","edge")}
+            "resolution":os.getenv("VIDEO_RESOLUTION","1080p"),"tts_provider":os.getenv("TTS_PROVIDER","edge")}
 
 
 @app.post("/api/jobs/{job_id}/generate-script")
