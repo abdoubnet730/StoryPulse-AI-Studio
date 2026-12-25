@@ -47,7 +47,9 @@ def init_db():
             episode INTEGER NOT NULL DEFAULT 1, target_seconds INTEGER NOT NULL DEFAULT 60,
             status TEXT NOT NULL DEFAULT 'planned', script TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            storyboard TEXT NOT NULL DEFAULT '[]', captions_srt TEXT NOT NULL DEFAULT '',\n            render_path TEXT NOT NULL DEFAULT '', render_error TEXT NOT NULL DEFAULT '',\n            render_resolution TEXT NOT NULL DEFAULT '', render_duration REAL NOT NULL DEFAULT 0)""")
+            storyboard TEXT NOT NULL DEFAULT '[]', captions_srt TEXT NOT NULL DEFAULT '',
+            render_path TEXT NOT NULL DEFAULT '', render_error TEXT NOT NULL DEFAULT '',
+            render_resolution TEXT NOT NULL DEFAULT '', render_duration REAL NOT NULL DEFAULT 0)""")
         columns = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
         if "storyboard" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN storyboard TEXT NOT NULL DEFAULT '[]'")
