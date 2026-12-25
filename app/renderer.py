@@ -77,7 +77,13 @@ def _make_card(path: Path, headline: str, visual: str, channel_name: str,
         ((11, 35, 42), (29, 86, 88), (119, 228, 205)),
         ((40, 24, 24), (104, 54, 46), (255, 181, 119)),
     ]
-    top, bottom, accent = palettes[(scene - 1) % len(palettes)]
+    theme_index = {
+        "حكايات وأسرار": 0, "علوم مدهشة": 1, "Future Signals": 1,
+        "Beyond the Stars": 2, "Hidden History": 0, "Build & Grow": 3,
+        "Human Patterns": 2, "Wild Earth": 1, "Curious World": 3,
+        "Tomorrow Lab": 2,
+    }.get(channel_name, sum(ord(char) for char in channel_name) % len(palettes))
+    top, bottom, accent = palettes[theme_index]
     image = Image.new("RGB", (width, height))
     pixels = image.load()
     for y in range(height):
@@ -262,7 +268,7 @@ def render_video(script: str, storyboard: list[dict[str, Any]], captions: list[d
         filters = []
         concat_labels = []
         for index in range(len(cards)):
-            filters.append(f"[{index}:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=30,setsar=1,format=yuv420p[v{index}]")
+            filters.append(f"[{index}:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=30,zoompan=z='min(zoom+0.00004,1.07)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={width}x{height}:fps=30,setsar=1,format=yuv420p[v{index}]")
             concat_labels.append(f"[v{index}]")
         filters.append("".join(concat_labels)+f"concat=n={len(cards)}:v=1:a=0[vout]")
         last_label = "vout"
