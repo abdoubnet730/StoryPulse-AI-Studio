@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.pipeline import prepare_assets
 from app.renderer import render_video, renderer_status
+from app.trends import get_trends
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -80,6 +81,9 @@ class JobUpdate(BaseModel):
     status: Optional[str] = None
     script: Optional[str] = None
 
+class BatchPlanRequest(BaseModel):
+    target_seconds: int = Field(default=60, ge=60, le=900)
+
 class ScriptRequest(BaseModel):
     channel_id: str
     topic: str = Field(min_length=3, max_length=240)
@@ -90,6 +94,56 @@ class ScriptRequest(BaseModel):
 @app.get("/", response_class=HTMLResponse)
 def home():
     return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+
+ @app.get("/api/trends")
+def trends():
+    return get_trends()
+
+@app.post("/api/batch/plan")
+def plan_daily_batch(payload: BatchPlanRequest):
+    api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
+    if not api_key or not model:
+        raise HTTPException(503, "Configure your local AI gateway in .env before planning a batch.")
+    with connect() as db:
+        channels = [dict(r) for r in db.execute("SELECT * FROM channels WHERE enabled=1 ORDER BY id")]
+    trend_data = get_trends()
+    trend_titles = [x["title"] for x in trend_data["items"][:30]]
+    try:
+        from openai import OpenAI
+        client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
+        prompt = f"""Create a one-day original short-form video slate for exactly these ten channels.
+For EACH channel create one five-episode mini-series, with five distinct episode topics in a logical sequence.
+Keep each topic within that channel's niche and language. Use current trend signals only when genuinely relevant; never force an unrelated trend.
+Return only valid JSON as an array of objects: {{\"channel_id\":\"exact supplied id\",\"series_title\":\"...\",\"episodes\":[\"...\",\"...\",\"...\",\"...\",\"...\"]}}.
+There must be exactly ten objects and exactly five episode titles per object. No markdown.
+Channels: {json.dumps(channels, ensure_ascii=False)}
+Trend signals (may be empty or irrelevant): {json.dumps(trend_titles, ensure_ascii=False)}
+"""
+        response = client.chat.completions.create(model=model,messages=[{"role":"user","content":prompt}],temperature=0.65)
+        raw=(response.choices[0].message.content or "").strip()
+        if raw.startswith(chr(96)*3): raw=raw.split("\n",1)[1].rsplit(chr(96)*3,1)[0].strip()
+        plans=json.loads(raw)
+        by_id={c["id"]:c for c in channels}
+        if not isinstance(plans,list): raise ValueError("The model response was not a JSON list.")
+        created=[]; now=datetime.now(timezone.utc).isoformat(); used=set()
+        for plan in plans:
+            channel_id=str(plan.get("channel_id",""))
+            if channel_id not in by_id or channel_id in used: continue
+            episodes=plan.get("episodes")
+            if not isinstance(episodes,list) or len(episodes)!=5: continue
+            series_title=str(plan.get("series_title","")).strip()[:180]
+            if not series_title: continue
+            used.add(channel_id)
+            for episode_number,title in enumerate(episodes,start=1):
+                topic=f"{series_title} — {str(title).strip()}"[:240]
+                if len(topic)<3: continue
+                job_id=str(uuid.uuid4())
+                db.execute("INSERT INTO jobs(id,channel_id,topic,episode,target_seconds,status,created_at,updated_at) VALUES(?,?,?,?,?,'planned',?,?)",(job_id,channel_id,topic,episode_number,payload.target_seconds,now,now))
+                created.append({"id":job_id,"channel_id":channel_id,"episode":episode_number,"topic":topic})
+        if len(created)!=50: raise HTTPException(502,f"Topic planner returned {len(created)} of 50 valid episodes. No batch was accepted.")
+        return {"created":len(created),"channels":len(by_id),"jobs":created,"trend_signals_used":len(trend_titles),"trend_source":trend_data["source"],"trend_feed_partial":trend_data["partial"]}
+    except HTTPException: raise
+    except Exception as exc: raise HTTPException(502,f"Batch planning failed: {type(exc).__name__}: {exc}")
 
 @app.get("/api/preflight")
 def preflight():
