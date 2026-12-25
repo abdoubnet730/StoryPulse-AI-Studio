@@ -5,3 +5,5 @@
 .assetlinks{display:flex;gap:18px;flex-wrap:wrap}.assetlinks a{margin-right:12px}
 
 #batchBtn{background:#263c53;color:#d9eaff;border:1px solid #45617e}
+
+.stats{grid-template-columns:repeat(5,1fr)}.videopreview{display:block;width:min(100%,360px);max-height:640px;background:#05080d;border:1px solid var(--line);border-radius:12px;margin-top:14px}.videopreview[hidden]{display:none}@media(max-width:1000px){.stats{grid-template-columns:repeat(2,1fr)}}
