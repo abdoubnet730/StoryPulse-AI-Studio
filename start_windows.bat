@@ -31,6 +31,7 @@ if not exist "exports" mkdir exports
 echo.
 echo Starting StoryPulse at http://127.0.0.1:8000
 echo Keep this window open while using the studio.
+timeout /t 3 /nobreak >nul
 start "" http://127.0.0.1:8000
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 goto end
