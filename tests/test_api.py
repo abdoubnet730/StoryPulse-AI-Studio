@@ -120,3 +120,25 @@ def test_channel_can_be_paused_and_resumed():
     resumed = client.patch(f"/api/channels/{channel['id']}", json={"enabled": True})
     assert resumed.status_code == 200
     assert resumed.json()["enabled"] == 1
+
+
+def test_publishing_status_reports_connection_flags():
+    response = client.get("/api/publishing/status")
+    assert response.status_code == 200
+    assert set(response.json()["providers"]) == {"tiktok", "instagram", "youtube", "instagram_media_host"}
+    assert isinstance(response.json()["history"], list)
+
+def test_publish_requires_explicit_consent():
+    response = client.post("/api/jobs/missing/publish", json={
+        "platforms": ["youtube"], "consent": False
+    })
+    assert response.status_code == 400
+    assert "consent" in response.json()["detail"].lower()
+
+def test_schedule_requires_explicit_consent():
+    response = client.post("/api/jobs/missing/schedule", json={
+        "platforms": ["youtube"], "consent": False,
+        "scheduled_at": "2027-01-01T12:00:00+00:00"
+    })
+    assert response.status_code == 400
+    assert "consent" in response.json()["detail"].lower()
