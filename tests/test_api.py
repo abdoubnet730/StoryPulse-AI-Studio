@@ -82,3 +82,12 @@ def test_trends_endpoint_is_resilient(monkeypatch):
     response = client.get("/api/trends")
     assert response.status_code == 200
     assert response.json()["partial"] is True
+
+def test_ai_gateway_calls_are_locked_off_by_default(monkeypatch):
+    import os
+    monkeypatch.setenv("AI_ALLOW_REQUESTS", "false")
+    monkeypatch.setenv("AI_API_KEY", "test-placeholder")
+    monkeypatch.setenv("AI_MODEL", "auto:cheap")
+    response = client.post("/api/batch/plan", json={"target_seconds": 60})
+    assert response.status_code == 403
+    assert "zero-cost safety lock" in response.json()["detail"]
