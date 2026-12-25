@@ -3,12 +3,15 @@ import os, sqlite3, uuid, json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+from fastapi import BackgroundTasks
+from fastapi.responses import FileResponse
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.pipeline import prepare_assets
+from app.renderer import render_video, renderer_status
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -44,12 +47,20 @@ def init_db():
             episode INTEGER NOT NULL DEFAULT 1, target_seconds INTEGER NOT NULL DEFAULT 60,
             status TEXT NOT NULL DEFAULT 'planned', script TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            storyboard TEXT NOT NULL DEFAULT '[]', captions_srt TEXT NOT NULL DEFAULT '')""")
+            storyboard TEXT NOT NULL DEFAULT '[]', captions_srt TEXT NOT NULL DEFAULT '',\n            render_path TEXT NOT NULL DEFAULT '', render_error TEXT NOT NULL DEFAULT '',\n            render_resolution TEXT NOT NULL DEFAULT '', render_duration REAL NOT NULL DEFAULT 0)""")
         columns = {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}
         if "storyboard" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN storyboard TEXT NOT NULL DEFAULT '[]'")
         if "captions_srt" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN captions_srt TEXT NOT NULL DEFAULT ''")
+        for column, declaration in {
+            "render_path": "TEXT NOT NULL DEFAULT ''",
+            "render_error": "TEXT NOT NULL DEFAULT ''",
+            "render_resolution": "TEXT NOT NULL DEFAULT ''",
+            "render_duration": "REAL NOT NULL DEFAULT 0",
+        }.items():
+            if column not in columns:
+                db.execute(f"ALTER TABLE jobs ADD COLUMN {column} {declaration}")
         for row in CHANNELS:
             db.execute("INSERT OR IGNORE INTO channels(id,name,niche,language) VALUES(?,?,?,?)", row)
 
@@ -72,6 +83,7 @@ class ScriptRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=240)
     episode: int = Field(default=1, ge=1, le=5)
     series_context: str = ""
+    target_seconds: int = Field(default=60, ge=60, le=900)
 
 @app.get("/", response_class=HTMLResponse)
 def home():
@@ -157,13 +169,86 @@ def download_captions(job_id: str):
         return PlainTextResponse(row["captions_srt"], media_type="application/x-subrip",
                                  headers={"Content-Disposition": f'attachment; filename="storypulse-{job_id}.srt"'})
 
+
+def _render_job(job_id: str) -> None:
+    try:
+        with connect() as db:
+            row = db.execute("SELECT j.*,c.name AS channel_name,c.language AS channel_language FROM jobs j JOIN channels c ON c.id=j.channel_id WHERE j.id=?", (job_id,)).fetchone()
+            if not row:
+                return
+            if not row["storyboard"] or not row["captions_srt"]:
+                assets = prepare_assets(row["script"], row["target_seconds"])
+                storyboard = assets["storyboard"]
+                captions = assets["captions"]
+                db.execute("UPDATE jobs SET storyboard=?,captions_srt=? WHERE id=?",
+                           (json.dumps(storyboard, ensure_ascii=False), assets["srt"], job_id))
+            else:
+                storyboard = json.loads(row["storyboard"])
+                raw = prepare_assets(row["script"], row["target_seconds"])
+                captions = raw["captions"]
+        resolution = os.getenv("VIDEO_RESOLUTION", "720p").lower()
+        if resolution not in {"720p", "1080p"}:
+            resolution = "720p"
+        output = ROOT / "exports" / job_id / f"storypulse-{job_id}.mp4"
+        result = render_video(row["script"], storyboard, captions, row["channel_name"],
+                              row["channel_language"], output, resolution)
+        with connect() as db:
+            db.execute("UPDATE jobs SET status='review',render_path=?,render_error='',render_resolution=?,render_duration=?,updated_at=? WHERE id=?",
+                       (result["video_path"], result["resolution"], result["duration_seconds"],
+                        datetime.now(timezone.utc).isoformat(), job_id))
+    except Exception as exc:
+        with connect() as db:
+            db.execute("UPDATE jobs SET status='failed',render_error=?,updated_at=? WHERE id=?",
+                       (f"{type(exc).__name__}: {exc}"[:1800],
+                        datetime.now(timezone.utc).isoformat(), job_id))
+
+@app.post("/api/jobs/{job_id}/render", status_code=202)
+def start_render(job_id: str, background_tasks: BackgroundTasks):
+    status = renderer_status()
+    if not status["available"]:
+        raise HTTPException(503, "FFmpeg is not available. Reinstall requirements or configure FFMPEG_PATH.")
+    with connect() as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        if not row["script"].strip():
+            raise HTTPException(400, "Generate or save a script before rendering")
+        if row["status"] == "rendering":
+            raise HTTPException(409, "This episode is already rendering")
+        db.execute("UPDATE jobs SET status='rendering',render_error='',updated_at=? WHERE id=?",
+                   (datetime.now(timezone.utc).isoformat(), job_id))
+    background_tasks.add_task(_render_job, job_id)
+    return {"job_id":job_id,"status":"rendering","message":"Render queued in the local background worker."}
+
+@app.get("/api/jobs/{job_id}/render")
+def render_status(job_id: str):
+    with connect() as db:
+        row = db.execute("SELECT id,status,render_path,render_error,render_resolution,render_duration FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        return dict(row)
+
+@app.get("/api/jobs/{job_id}/video")
+def download_video(job_id: str):
+    with connect() as db:
+        row = db.execute("SELECT render_path FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        if not row["render_path"]:
+            raise HTTPException(404, "This episode has no rendered video yet")
+        video = Path(row["render_path"]).resolve()
+        export_root = (ROOT / "exports").resolve()
+        if not video.is_relative_to(export_root) or not video.is_file():
+            raise HTTPException(404, "Rendered video file is unavailable")
+        return FileResponse(video, media_type="video/mp4", filename=video.name)
+
 @app.get("/api/settings/status")
 def settings_status():
     return {"ai_configured":bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
             "ai_base_url":os.getenv("AI_BASE_URL","http://localhost:3001/v1"),
             "model_set":bool(os.getenv("AI_MODEL")),
             "auto_spend":os.getenv("AUTO_SPEND","false").lower()=="true",
-            "publishing":"not_connected","rendering":"not_configured"}
+            "publishing":"not_connected","rendering":renderer_status()}
 
 @app.post("/api/scripts/generate")
 def generate_script(payload: ScriptRequest):
@@ -181,7 +266,7 @@ def generate_script(payload: ScriptRequest):
 Channel: {channel['name']} | Niche: {channel['niche']} | Language: {channel['language']}
 Topic: {payload.topic} | Episode: {payload.episode} of 5
 Series context: {payload.series_context or 'Create a coherent five-episode arc.'}
-At least 60 seconds narrated. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues."""
+At least 130 spoken words and target approximately {payload.target_seconds} seconds. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues on separate lines."""
         result = client.chat.completions.create(model=model, messages=[{"role":"user","content":prompt}], temperature=0.75)
         return {"script":result.choices[0].message.content or "", "model":model, "channel_id":payload.channel_id}
     except Exception as exc:
