@@ -91,6 +91,20 @@ class ScriptRequest(BaseModel):
 def home():
     return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 
+@app.get("/api/preflight")
+def preflight():
+    render = renderer_status()
+    return {
+        "database": "connected",
+        "ffmpeg": render.get("available", False),
+        "ffmpeg_version": render.get("version", ""),
+        "video_resolution": os.getenv("VIDEO_RESOLUTION", "720p"),
+        "tts_provider": os.getenv("TTS_PROVIDER", "edge"),
+        "ai_configured": bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
+        "publishing_connected": False,
+        "automatic_spending": False,
+    }
+
 @app.get("/api/health")
 def health():
     with connect() as db:
