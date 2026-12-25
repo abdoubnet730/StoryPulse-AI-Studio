@@ -15,3 +15,5 @@
 
 /* Publishing workspace */
 .platformchecks{display:flex;gap:22px;flex-wrap:wrap;padding:12px 0}.platformchecks label,.consentline{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text)}.platformchecks input,.consentline input{accent-color:var(--mint);width:16px;height:16px}.consentline{align-items:flex-start;line-height:1.5;color:var(--muted)}.connected{color:var(--mint)!important}.disconnected{color:#e9c27f!important}.state-submitted,.state-scheduled{color:#a9c3ff;background:#202b44}.state-processing{color:#e9c27f;background:#302719}.state-published,.state-completed{color:var(--mint);background:#16352c}.state-partial{color:#e9c27f;background:#302719}
+
+.state-high{color:#ffb0a8;background:#3a2026}.state-medium{color:#e9c27f;background:#302719}.state-low{color:#a9c3ff;background:#202b44}
