@@ -60,3 +60,27 @@ def test_health_probe_is_public_and_minimal(monkeypatch):
     response = make_client().get("/api/health")
     assert response.status_code == 200
     assert response.text == "ok"
+
+
+def test_real_fastapi_app_protects_dashboard_but_keeps_health_probe(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("APP_AUTH_USERNAME", raising=False)
+    monkeypatch.delenv("APP_AUTH_PASSWORD", raising=False)
+    client = TestClient(app)
+
+    health_response = client.get("/api/health")
+    assert health_response.status_code == 200
+    assert health_response.json()["status"] == "ok"
+
+    denied = client.get("/")
+    assert denied.status_code == 503
+
+    monkeypatch.setenv("APP_AUTH_USERNAME", "preview-user")
+    monkeypatch.setenv("APP_AUTH_PASSWORD", "test-password")
+    token = base64.b64encode(b"preview-user:test-password").decode()
+    allowed = client.get("/", headers={"Authorization": f"Basic {token}"})
+    assert allowed.status_code == 200
+    assert "StoryPulse" in allowed.text
