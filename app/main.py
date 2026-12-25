@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from app.pipeline import prepare_assets
-from app.renderer import render_video, renderer_status
+from app.renderer import render_video, renderer_status, RENDER_LOCK
 from app.trends import get_trends
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,7 +95,7 @@ class ScriptRequest(BaseModel):
 def home():
     return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 
- @app.get("/api/trends")
+@app.get("/api/trends")
 def trends():
     return get_trends()
 
@@ -260,8 +260,9 @@ def _render_job(job_id: str) -> None:
         if resolution not in {"720p", "1080p"}:
             resolution = "720p"
         output = ROOT / "exports" / job_id / f"storypulse-{job_id}.mp4"
-        result = render_video(row["script"], storyboard, captions, row["channel_name"],
-                              row["channel_language"], output, resolution, row["target_seconds"])
+        with RENDER_LOCK:
+            result = render_video(row["script"], storyboard, captions, row["channel_name"],
+                                  row["channel_language"], output, resolution, row["target_seconds"])
         with connect() as db:
             db.execute("UPDATE jobs SET status='review',render_path=?,render_error='',render_resolution=?,render_duration=?,updated_at=? WHERE id=?",
                        (result["video_path"], result["resolution"], result["duration_seconds"],
