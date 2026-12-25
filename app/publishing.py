@@ -24,6 +24,20 @@ def _require_video(path: Path):
         raise PublishingError("A rendered MP4 video is required.")
     return path.stat().st_size
 
+
+def tiktok_creator_info():
+    token=os.getenv("TIKTOK_ACCESS_TOKEN","").strip()
+    if not token:
+        raise PublishingError("TikTok is not connected.")
+    with httpx.Client(timeout=30) as client:
+        response=client.post("https://open.tiktokapis.com/v2/post/publish/creator_info/query/",
+                             headers={"Authorization":f"Bearer {token}","Content-Type":"application/json; charset=UTF-8"},json={})
+        response.raise_for_status()
+        payload=response.json()
+        if payload.get("error",{}).get("code")!="ok":
+            raise PublishingError("TikTok creator info request failed: "+str(payload.get("error",{}).get("message","unknown error")))
+        return payload.get("data",{})
+
 def _tiktok(path: Path, caption: str, privacy: str):
     token=os.getenv("TIKTOK_ACCESS_TOKEN","").strip()
     if not token:
@@ -66,7 +80,7 @@ def _instagram(path: Path, caption: str, public_video_url: str):
     if not public_video_url or urlparse(public_video_url).scheme!="https":
         raise PublishingError("Instagram Reels requires a publicly reachable HTTPS video URL. Configure media hosting and provide the URL.")
     version=os.getenv("INSTAGRAM_GRAPH_VERSION","v24.0")
-    base=f"https://graph.facebook.com/{version}"
+    base=f"https://graph.instagram.com/{version}"
     with httpx.Client(timeout=90) as client:
         created=client.post(f"{base}/{user}/media",data={"media_type":"REELS","video_url":public_video_url,"caption":caption[:2200],"share_to_feed":"true","access_token":token})
         created.raise_for_status(); data=created.json()
