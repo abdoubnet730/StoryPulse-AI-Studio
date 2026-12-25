@@ -37,6 +37,27 @@ CHANNELS = [
 def ai_requests_enabled() -> bool:
     return os.getenv("AI_ALLOW_REQUESTS", "false").lower() == "true"
 
+
+def ai_configured() -> bool:
+    return bool(os.getenv("GEMINI_API_KEY"))
+
+
+def generate_ai_text(prompt: str, temperature: float = 0.7) -> tuple[str, str]:
+    """Generate with Gemini; callers must first respect the AI request safety lock."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not configured.")
+    from google import genai
+    from google.genai import types
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(model=model, contents=prompt,
+        config=types.GenerateContentConfig(temperature=temperature))
+    result = (getattr(response, "text", None) or "").strip()
+    if not result:
+        raise RuntimeError("Gemini returned an empty response.")
+    return result, model
+
 def connect():
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
@@ -141,7 +162,8 @@ def plan_daily_batch(payload: BatchPlanRequest):
     if not channels:
         raise HTTPException(400, "Enable at least one channel before planning a batch.")
     trend_data = get_trends()
-    trend_titles = [x["title"] for x in trend_data["items"][:30]]
+    arabic_trend_titles = [x["title"] for x in trend_data["arabic"]["items"][:30]]
+    english_trend_titles = [x["title"] for x in trend_data["english"]["items"][:30]]
     try:
         from openai import OpenAI
         client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
@@ -151,10 +173,11 @@ Keep each topic within that channel's niche and language. Use current trend sign
 Return only valid JSON as an array of objects: {{\"channel_id\":\"exact supplied id\",\"series_title\":\"...\",\"episodes\":[\"...\",\"...\",\"...\",\"...\",\"...\"]}}.
 There must be exactly ten objects and exactly five episode titles per object. No markdown.
 Channels: {json.dumps(channels, ensure_ascii=False)}
-Trend signals (may be empty or irrelevant): {json.dumps(trend_titles, ensure_ascii=False)}
+Arabic-market trend signals (ONLY for Arabic channels): {json.dumps(arabic_trend_titles, ensure_ascii=False)}
+Global-English trend signals (ONLY for English channels): {json.dumps(english_trend_titles, ensure_ascii=False)}
+Never mix these trend pools. Use only the matching language pool for each channel.
 """
-        response = client.chat.completions.create(model=model,messages=[{"role":"user","content":prompt}],temperature=0.65)
-        raw=(response.choices[0].message.content or "").strip()
+        raw, model = generate_ai_text(prompt, temperature=0.65)
         if raw.startswith(chr(96)*3): raw=raw.split("\n",1)[1].rsplit(chr(96)*3,1)[0].strip()
         plans=json.loads(raw)
         by_id={c["id"]:c for c in channels}
@@ -176,7 +199,7 @@ Trend signals (may be empty or irrelevant): {json.dumps(trend_titles, ensure_asc
                 created.append({"id":job_id,"channel_id":channel_id,"episode":episode_number,"topic":topic})
         expected_count = len(channels) * 5
         if len(created) != expected_count: raise HTTPException(502,f"Topic planner returned {len(created)} of {expected_count} valid episodes. No batch was accepted.")
-        return {"created":len(created),"channels":len(by_id),"jobs":created,"trend_signals_used":len(trend_titles),"trend_source":trend_data["source"],"trend_feed_partial":trend_data["partial"]}
+        return {"created":len(created),"channels":len(by_id),"jobs":created,"trend_signals_used":{"arabic":len(arabic_trend_titles),"english":len(english_trend_titles)},"trend_source":trend_data["source"],"trend_feed_partial":trend_data["partial"]}
     except HTTPException: raise
     except Exception as exc: raise HTTPException(502,f"Batch planning failed: {type(exc).__name__}: {exc}")
 
@@ -189,7 +212,7 @@ def preflight():
         "ffmpeg_version": render.get("version", ""),
         "video_resolution": os.getenv("VIDEO_RESOLUTION", "1080p"),
         "tts_provider": os.getenv("TTS_PROVIDER", "edge"),
-        "ai_configured": bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
+        "ai_configured": ai_configured(),
         "publishing_connected": any(provider_status().values()),
         "publishing_providers": provider_status(),
         "automatic_spending": False,
@@ -495,9 +518,10 @@ async def start_publication_scheduler():
 
 @app.get("/api/settings/status")
 def settings_status():
-    return {"ai_configured":bool(os.getenv("AI_API_KEY") and os.getenv("AI_MODEL")),
-            "ai_base_url":os.getenv("AI_BASE_URL","http://localhost:3001/v1"),
-            "model_set":bool(os.getenv("AI_MODEL")),
+    return {"ai_configured":ai_configured(),
+            "ai_provider":"Google Gemini",
+            "model":os.getenv("GEMINI_MODEL","gemini-3.5-flash"),
+            "model_set":bool(os.getenv("GEMINI_MODEL","gemini-3.5-flash")),
             "ai_requests_enabled":ai_requests_enabled(),
             "publishing":provider_status(),"rendering":renderer_status(),
             "resolution":os.getenv("VIDEO_RESOLUTION","1080p"),"tts_provider":os.getenv("TTS_PROVIDER","edge")}
@@ -511,12 +535,9 @@ def generate_job_script(job_id: str):
             raise HTTPException(404, "Job not found")
     if not ai_requests_enabled():
         raise HTTPException(403, "AI calls are disabled by the zero-cost safety lock. Enable AI_ALLOW_REQUESTS only after confirming your gateway route is free.")
-    api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
-    if not api_key or not model:
-        raise HTTPException(503, "Configure your local AI gateway in .env before generating scripts.")
+    if not ai_configured():
+        raise HTTPException(503, "Add GEMINI_API_KEY to the Render environment.")
     try:
-        from openai import OpenAI
-        client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
         minimum_words = max(150, int(row["target_seconds"]*2.6))
         prompt = f"""Write an original narrated short-form story script.
 Channel: {row['channel_name']} | Niche: {row['niche']} | Language: {row['language']}
@@ -524,8 +545,7 @@ Topic: {row['topic']} | Episode: {row['episode']} of a five-part series.
 Write at least {minimum_words} spoken words so narration lasts at least {row['target_seconds']} seconds.
 Use a compelling opening, factual caution, coherent storytelling, and a natural next-episode tease.
 Do not invent quotations or sources. Put concise [VISUAL] directions on separate lines. Return only the script."""
-        response = client.chat.completions.create(model=model,messages=[{"role":"user","content":prompt}],temperature=0.7)
-        script = response.choices[0].message.content or ""
+        script, model = generate_ai_text(prompt, temperature=0.7)
         if len(re.sub(r"\[VISUAL\][^\n]*","",script,flags=re.I).split()) < 130:
             raise ValueError("The model returned a script that is too short. Retry generation.")
         with connect() as db:
@@ -543,19 +563,15 @@ def generate_script(payload: ScriptRequest):
         raise HTTPException(404, "Channel not found")
     if not ai_requests_enabled():
         raise HTTPException(403, "AI calls are disabled by the zero-cost safety lock. Enable AI_ALLOW_REQUESTS only after confirming your gateway route is free.")
-    api_key, model = os.getenv("AI_API_KEY"), os.getenv("AI_MODEL")
-    if not api_key or not model:
-        raise HTTPException(503, "AI is not configured. Add your local gateway key and model ID to .env.")
+    if not ai_configured():
+        raise HTTPException(503, "AI is not configured. Add GEMINI_API_KEY to the Render environment.")
     try:
-        from openai import OpenAI
-        client = OpenAI(base_url=os.getenv("AI_BASE_URL","http://localhost:3001/v1"), api_key=api_key)
         prompt = f"""Write an original episode script for a short-form storytelling video.
 Channel: {channel['name']} | Niche: {channel['niche']} | Language: {channel['language']}
 Topic: {payload.topic} | Episode: {payload.episode} of 5
 Series context: {payload.series_context or 'Create a coherent five-episode arc.'}
 At least {max(130, int(payload.target_seconds*2.6))} spoken words and target approximately {payload.target_seconds} seconds. Start with a strong hook; use a clear progression; be careful with factual claims; invent no quotes or sources. End with a natural next-episode tease. Return only the script with concise [VISUAL] cues on separate lines."""
-        result = client.chat.completions.create(model=model, messages=[{"role":"user","content":prompt}], temperature=0.75)
-        script = result.choices[0].message.content or ""
+        script, model = generate_ai_text(prompt, temperature=0.75)
         spoken = re.sub(r"\[VISUAL\][^\n]*", "", script, flags=re.IGNORECASE)
         if len(spoken.split()) < max(130, int(payload.target_seconds*2.6)):
             raise ValueError("The model returned a script shorter than the selected duration requires. Retry generation.")
